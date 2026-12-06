@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/aehrc/ontoserver-deploy/compare/ontoserver-v0.6.0...ontoserver-v0.7.0) (2026-12-06)
+
+
+### Added
+
+* **ontoserver:** one switch for post-quantum TLS key exchange ([0eaf89a](https://github.com/aehrc/ontoserver-deploy/commit/0eaf89ab294f16cb2ee7552df62e29b3920406ba))
+* **ontoserver:** state and warn about the Envoy version post-quantum TLS needs ([65dce09](https://github.com/aehrc/ontoserver-deploy/commit/65dce09fd94e4b007cd0676586b4879d5c5195a1))
+* **ontoserver:** TLS key exchange groups on the ClientTrafficPolicy ([ca85bb8](https://github.com/aehrc/ontoserver-deploy/commit/ca85bb8eab15e88afcb50aaf7543d9e46262894c))
+
+
+### Documentation
+
+* **ontoserver:** add a post-quantum TLS section with the Envoy version table ([c3ed60a](https://github.com/aehrc/ontoserver-deploy/commit/c3ed60a9bbe25edcbf6cfa3438d590a4a708e430))
+* **ontoserver:** regenerate README parameter table for the Envoy version note ([3a2013a](https://github.com/aehrc/ontoserver-deploy/commit/3a2013a0ad3300104468237b769641f6c4153a37))
+* **ontoserver:** regenerate README parameter table for tls.ecdhCurves ([e50de9f](https://github.com/aehrc/ontoserver-deploy/commit/e50de9f85d6cd96844739a37072903a7d13bd4b4))
+* **ontoserver:** regenerate README parameter table for tls.postQuantum ([192d8ef](https://github.com/aehrc/ontoserver-deploy/commit/192d8ef8996c24fb9d57e64e6f4c9523991dcd09))
+
 ## [0.6.0](https://github.com/aehrc/ontoserver-deploy/compare/ontoserver-v0.5.2...ontoserver-v0.6.0) (2026-11-14)
 
 
