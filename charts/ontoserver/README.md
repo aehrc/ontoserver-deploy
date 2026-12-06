@@ -56,6 +56,7 @@ This chart provides flexible deployment options for [Ontoserver](https://ontoser
 - [Envoy Gateway](#envoy-gateway)
   - [Infrastructure (GatewayClass and EnvoyProxy)](#infrastructure-gatewayclass-and-envoyproxy)
   - [Traffic Policies](#traffic-policies)
+  - [Post-quantum TLS key exchange](#post-quantum-tls-key-exchange)
 - [Traefik Ingress Controller](#traefik-ingress-controller)
   - [IngressRoute vs standard Ingress](#ingressroute-vs-standard-ingress)
   - [HTTPS backend (Ontoserver TLS mode)](#https-backend-ontoserver-tls-mode)
@@ -751,6 +752,7 @@ See the [top-level examples directory](https://github.com/aehrc/ontoserver-deplo
 | `ontoserver.metrics.serviceMonitor.enabled` | [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs installed |
 | `ontoserver.opentelemetry.instrumentation.enabled` | [OpenTelemetry Operator](https://opentelemetry.io/docs/kubernetes/operator/) installed |
 | `envoygateway.*` policies | [Envoy Gateway](https://gateway.envoyproxy.io/) CRDs installed |
+| `envoygateway.clientTrafficPolicy.tls.postQuantum` or `tls.ecdhCurves` with `X25519MLKEM768` | Envoy Gateway v1.3 or later (Envoy 1.33 or later) |
 | `envoygateway.gatewayServiceMonitor.enabled` | [Envoy Gateway](https://gateway.envoyproxy.io/) installed + [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs installed |
 | `traefik.ingressRoute.enabled` | [Traefik](https://doc.traefik.io/traefik/) installed with CRD support (`traefik.io/v1alpha1` for v3, `traefik.containo.us/v1alpha1` for v2) |
 | `ontoserver.externalSecret.enabled` | [External Secrets Operator](https://external-secrets.io/) installed |
@@ -1034,7 +1036,7 @@ The `GatewayClass` is named after `ontoserver.gateway.className` and the `EnvoyP
 
 Three optional traffic policies and a data-plane ServiceMonitor can be independently enabled (all require `ontoserver.gateway.enabled: true` and Envoy Gateway CRDs):
 
-- **ClientTrafficPolicy** (`envoygateway.clientTrafficPolicy.enabled`) — applies an HTTP idle timeout on inbound connections from clients. Optionally enables PROXY protocol (`proxyProtocol.enabled`) for upstream load balancers that send PROXY protocol headers (e.g. AWS NLB), and configures client IP detection via `clientIPDetection.xForwardedFor.numTrustedHops` (set to `0` alongside PROXY protocol to use the peer address rather than XFF headers). Set `tls.postQuantum: true` to offer the hybrid post-quantum key exchange group `X25519MLKEM768` to clients, with `X25519` and `P-256` as fallbacks for older clients. To choose the groups yourself, list them in `tls.ecdhCurves`, which overrides `tls.postQuantum`. `X25519MLKEM768` needs Envoy 1.33 or later, which Envoy Gateway ships from v1.3. An older Envoy rejects the listener configuration, so check the proxy version first; the chart cannot check it for you, because the Envoy version is not visible when the chart renders.
+- **ClientTrafficPolicy** (`envoygateway.clientTrafficPolicy.enabled`) — applies an HTTP idle timeout on inbound connections from clients. Optionally enables PROXY protocol (`proxyProtocol.enabled`) for upstream load balancers that send PROXY protocol headers (e.g. AWS NLB), and configures client IP detection via `clientIPDetection.xForwardedFor.numTrustedHops` (set to `0` alongside PROXY protocol to use the peer address rather than XFF headers). Set `tls.postQuantum: true` to offer the hybrid post-quantum key exchange group `X25519MLKEM768` to clients, with `X25519` and `P-256` as fallbacks for older clients. To choose the groups yourself, list them in `tls.ecdhCurves`, which overrides `tls.postQuantum`. Check the Envoy version first: see [Post-quantum TLS key exchange](#post-quantum-tls-key-exchange).
 - **BackendTrafficPolicy** (`envoygateway.backendTrafficPolicy.enabled`) — caps the maximum upstream request body size, enforces a local rate limit (requests per time unit), and optionally throttles specific bot user agents. Set `envoygateway.backendTrafficPolicy.rateLimitUserAgents` to a list of User-Agent substrings (matched as regular expressions) to rate-limit those clients to 1 request per hour — effectively blocking bots such as SemrushBot or AhrefsBot that generate large volumes of traffic:
 
   ```yaml
@@ -1049,6 +1051,48 @@ Three optional traffic policies and a data-plane ServiceMonitor can be independe
   Matched clients receive `429 Too Many Requests`. The global rate limit still applies to all other traffic.
 - **SecurityPolicy** (`envoygateway.securityPolicy.enabled`) — enforces IP-based authorization by denying traffic from a list of CIDRs.
 - **Gateway ServiceMonitor** (`envoygateway.gatewayServiceMonitor.enabled`) — creates a Prometheus `ServiceMonitor` targeting the Envoy Gateway data-plane pods (scraping `/stats/prometheus` on the `metrics` port). Set `envoygateway.controlPlaneNamespace` to the namespace where Envoy Gateway is installed (default: `envoy-gateway-system`). Requires Prometheus Operator CRDs.
+
+### Post-quantum TLS key exchange
+
+The `ClientTrafficPolicy` can offer the hybrid post-quantum key exchange group `X25519MLKEM768`. It protects traffic recorded today from decryption by a future quantum computer. Clients that do not support it fall back to `X25519` or `P-256`, so nothing breaks for them.
+
+```yaml
+envoygateway:
+  clientTrafficPolicy:
+    enabled: true
+    tls:
+      postQuantum: true          # offers X25519MLKEM768, X25519, P-256, in that order
+      # ecdhCurves: [X25519MLKEM768, X25519]   # optional: your own list, overrides postQuantum
+```
+
+Both values are off by default, and the chart then renders no `tls` block, so existing installs are unaffected.
+
+> **Warning:** `X25519MLKEM768` needs Envoy 1.33 or later, which Envoy Gateway ships from v1.3. An older Envoy does not know the group name and rejects the whole listener configuration, so the gateway stops serving HTTPS. Check your proxy version before you turn this on.
+
+| Envoy Gateway | Envoy | `X25519MLKEM768` |
+| ------------- | ----- | ---------------- |
+| v1.2 and earlier | 1.32 and earlier | Rejected: the listener fails to load |
+| v1.3 and later | 1.33 and later | Accepted |
+
+The chart developers checked this by loading the curve list into Envoy 1.29, 1.31 and 1.32 (rejected) and 1.33 to 1.37 and 1.39 (accepted). The mapping between Envoy Gateway and Envoy versions comes from the [Envoy Gateway compatibility matrix](https://gateway.envoyproxy.io/news/releases/matrix/).
+
+The chart cannot check the version for you, because the Envoy version is not visible when the chart renders (and Argo CD renders without cluster access). To read the proxy image of your release's gateway:
+
+```sh
+kubectl get pods -n envoy-gateway-system \
+  -l gateway.envoyproxy.io/owning-gateway-name=<release>-gw \
+  -o jsonpath='{.items[*].spec.containers[?(@.name=="envoy")].image}'
+```
+
+Replace `envoy-gateway-system` if `envoygateway.controlPlaneNamespace` differs. `helm install` and `helm upgrade` print the same command in their notes when the group is offered; Argo CD does not show those notes.
+
+To confirm the result from a client, use OpenSSL 3.5 or later. The output should name `X25519MLKEM768` as the negotiated group:
+
+```sh
+openssl s_client -connect <host>:443 -servername <host> -tls1_3 -groups X25519MLKEM768 </dev/null 2>/dev/null | grep "group"
+```
+
+Envoy Gateway accepts one `ClientTrafficPolicy` per Gateway. If something else already manages a policy for `<release>-gw`, remove that policy before you use these values, or add the groups to it instead.
 
 ## Traefik Ingress Controller
 
