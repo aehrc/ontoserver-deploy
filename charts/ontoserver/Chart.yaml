@@ -25,8 +25,6 @@ annotations:
   # so update it in the release PR before merging or it will silently describe the previous release.
   artifacthub.io/changes: |
     - kind: added
-      description: 'envoygateway.backendTrafficPolicy.ipRateLimits - per-client-IP rate limits on the BackendTrafficPolicy, by CIDR, with a Distinct (bucket per IP) or Exact (shared bucket) type. Defaults to empty'
+      description: 'envoygateway.clientTrafficPolicy.tls.postQuantum - offers the hybrid post-quantum key exchange group X25519MLKEM768, with X25519 and P-256 as fallbacks. Needs Envoy 1.33 or later (Envoy Gateway v1.3 or later). Defaults to false'
     - kind: added
-      description: 'envoygateway.backendTrafficPolicy.pathRateLimits - per-path rate limits matched by regular expression, one bucket shared by all clients. Defaults to empty'
-    - kind: fixed
-      description: 'An external database whose spring.datasource.username comes from existingSecretConfig or externalSecret no longer fails to render'
+      description: 'envoygateway.clientTrafficPolicy.tls.ecdhCurves - an explicit list of TLS key exchange groups in order of preference, validated against a closed list. Overrides postQuantum. Defaults to empty'
