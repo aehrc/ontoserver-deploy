@@ -5,6 +5,37 @@ entries:
       artifacthub.io/category: integration-delivery
       artifacthub.io/changes: |
         - kind: added
+          description: 'envoygateway.clientTrafficPolicy.tls.postQuantum - offers the hybrid post-quantum key exchange group X25519MLKEM768, with X25519 and P-256 as fallbacks. Needs Envoy 1.33 or later (Envoy Gateway v1.3 or later). Defaults to false'
+        - kind: added
+          description: 'envoygateway.clientTrafficPolicy.tls.ecdhCurves - an explicit list of TLS key exchange groups in order of preference, validated against a closed list. Overrides postQuantum. Defaults to empty'
+      artifacthub.io/license: Apache-2.0
+    apiVersion: v2
+    appVersion: ctsa-6
+    created: "2026-12-06T13:34:08.35848046Z"
+    description: Ontoserver FHIR terminology server helm chart with various deployment
+      configurations
+    digest: b5281723c5650ef15883c6ee56d8dd854180ead5163460b1441707f85ed144de
+    home: https://ontoserver.csiro.au
+    icon: https://raw.githubusercontent.com/aehrc/ontoserver-deploy/master/icons/ontoserver.png
+    keywords:
+    - fhir
+    - terminology
+    - ontoserver
+    - hl7
+    maintainers:
+    - email: ontoserver-support@csiro.au
+      name: CSIRO
+    name: ontoserver
+    sources:
+    - https://github.com/aehrc/ontoserver-deploy
+    type: application
+    urls:
+    - https://github.com/aehrc/ontoserver-deploy/releases/download/ontoserver-v0.7.0/ontoserver-0.7.0.tgz
+    version: 0.7.0
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/changes: |
+        - kind: added
           description: 'envoygateway.backendTrafficPolicy.ipRateLimits - per-client-IP rate limits on the BackendTrafficPolicy, by CIDR, with a Distinct (bucket per IP) or Exact (shared bucket) type. Defaults to empty'
         - kind: added
           description: 'envoygateway.backendTrafficPolicy.pathRateLimits - per-path rate limits matched by regular expression, one bucket shared by all clients. Defaults to empty'
@@ -470,4 +501,4 @@ entries:
     urls:
     - https://github.com/aehrc/ontoserver-deploy/releases/download/ontoserver-indexer-0.1.0/ontoserver-indexer-0.1.0.tgz
     version: 0.1.0
-generated: "2026-11-14T02:13:14.650354255Z"
+generated: "2026-12-06T13:34:08.354166202Z"
