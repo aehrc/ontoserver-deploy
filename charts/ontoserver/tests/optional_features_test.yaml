@@ -118,7 +118,7 @@ tests:
           documentIndex: 0
           value: RELEASE-NAME-client-settings
 
-  - it: leaves client TLS settings to the Envoy default when no curves are set
+  - it: leaves client TLS settings to the Envoy default unless asked
     templates:
       - templates/envoy-gateway-policies.yaml
     set:
@@ -129,6 +129,40 @@ tests:
       - notExists:
           path: spec.tls
           documentIndex: 0
+
+  - it: offers the hybrid post-quantum group first when tls.postQuantum is on
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - X25519MLKEM768
+            - X25519
+            - P-256
+
+  - it: lets an explicit curve list override tls.postQuantum
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - P-384
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - P-384
 
   - it: offers the configured key exchange groups in the given order
     templates:
