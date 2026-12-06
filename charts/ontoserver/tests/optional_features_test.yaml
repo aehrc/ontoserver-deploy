@@ -147,6 +147,29 @@ tests:
             - X25519
             - P-256
 
+  - it: warns in the install notes that post-quantum TLS needs Envoy 1.33 or later
+    templates:
+      - templates/NOTES.txt
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+    asserts:
+      - matchRegexRaw:
+          pattern: X25519MLKEM768 needs Envoy 1\.33 or later
+
+  - it: gives no Envoy version warning when post-quantum TLS is off
+    templates:
+      - templates/NOTES.txt
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: X25519MLKEM768
+
   - it: lets an explicit curve list override tls.postQuantum
     templates:
       - templates/envoy-gateway-policies.yaml

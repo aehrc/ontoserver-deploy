@@ -431,9 +431,9 @@ envoygateway:
         ## @param envoygateway.clientTrafficPolicy.clientIPDetection.xForwardedFor.numTrustedHops  Number of trusted XFF hops for client IP detection (0 = use direct peer/PROXY protocol address; omitted when null)
         numTrustedHops: null
     tls:
-      ## @param envoygateway.clientTrafficPolicy.tls.postQuantum  Offer the hybrid post-quantum key exchange group to clients. When true the policy sets the groups X25519MLKEM768, X25519, P-256, in that order, so older clients fall back to the classical curves. Needs an Envoy build that supports X25519MLKEM768 (tested with Envoy 1.39). Ignored when tls.ecdhCurves is set.
+      ## @param envoygateway.clientTrafficPolicy.tls.postQuantum  Offer the hybrid post-quantum key exchange group to clients. When true the policy sets the groups X25519MLKEM768, X25519, P-256, in that order, so older clients fall back to the classical curves. Needs Envoy 1.33 or later, which Envoy Gateway ships from v1.3; an older Envoy rejects the listener configuration. Ignored when tls.ecdhCurves is set.
       postQuantum: false
-      ## @param envoygateway.clientTrafficPolicy.tls.ecdhCurves  Explicit TLS key exchange groups offered to clients, in order of preference. Overrides tls.postQuantum. Empty (the default) leaves the choice to tls.postQuantum. Allowed: X25519MLKEM768, X25519, P-256, P-384, P-521.
+      ## @param envoygateway.clientTrafficPolicy.tls.ecdhCurves  Explicit TLS key exchange groups offered to clients, in order of preference. Overrides tls.postQuantum. Empty (the default) leaves the choice to tls.postQuantum. Allowed: X25519MLKEM768, X25519, P-256, P-384, P-521. X25519MLKEM768 needs Envoy 1.33 or later.
       ## Example:
       ## ecdhCurves:
       ##   - X25519MLKEM768
