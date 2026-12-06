@@ -22,6 +22,11 @@ spec:
     xForwardedFor:
       numTrustedHops: {{ .Values.envoygateway.clientTrafficPolicy.clientIPDetection.xForwardedFor.numTrustedHops }}
 {{- end }}
+{{- with .Values.envoygateway.clientTrafficPolicy.tls.ecdhCurves }}
+  tls:
+    ecdhCurves:
+      {{- toYaml . | nindent 6 }}
+{{- end }}
 {{- end }}
 {{- if and .Values.ontoserver.gateway.enabled .Values.envoygateway.backendTrafficPolicy.enabled }}
 ---

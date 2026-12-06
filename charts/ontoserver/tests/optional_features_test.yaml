@@ -118,6 +118,50 @@ tests:
           documentIndex: 0
           value: RELEASE-NAME-client-settings
 
+  - it: leaves client TLS settings to the Envoy default when no curves are set
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+    asserts:
+      - notExists:
+          path: spec.tls
+          documentIndex: 0
+
+  - it: offers the configured key exchange groups in the given order
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - X25519MLKEM768
+        - X25519
+        - P-256
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - X25519MLKEM768
+            - X25519
+            - P-256
+
+  - it: rejects a misspelt key exchange group
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - X25519MLKEM76
+    asserts:
+      - failedTemplate: {}
+
   - it: renders BackendTrafficPolicy with single global rate limit rule when no rateLimitUserAgents
     templates:
       - templates/envoy-gateway-policies.yaml

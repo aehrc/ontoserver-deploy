@@ -430,6 +430,14 @@ envoygateway:
       xForwardedFor:
         ## @param envoygateway.clientTrafficPolicy.clientIPDetection.xForwardedFor.numTrustedHops  Number of trusted XFF hops for client IP detection (0 = use direct peer/PROXY protocol address; omitted when null)
         numTrustedHops: null
+    tls:
+      ## @param envoygateway.clientTrafficPolicy.tls.ecdhCurves  TLS key exchange groups offered to clients, in order of preference. Empty keeps the Envoy default (X25519, P-256). Put X25519MLKEM768 first to offer the hybrid post-quantum group; it needs an Envoy build that supports it (tested with Envoy 1.39). Allowed: X25519MLKEM768, X25519, P-256, P-384, P-521.
+      ## Example:
+      ## ecdhCurves:
+      ##   - X25519MLKEM768
+      ##   - X25519
+      ##   - P-256
+      ecdhCurves: []
   backendTrafficPolicy:
     ## @param envoygateway.backendTrafficPolicy.enabled              Enable Envoy BackendTrafficPolicy (requires ontoserver.gateway.enabled)
     enabled: false

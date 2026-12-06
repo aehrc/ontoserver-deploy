@@ -876,6 +876,20 @@
                 }
               }
             },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ecdhCurves": {
+                  "type": "array",
+                  "description": "TLS key exchange groups offered to clients, in order of preference. Empty keeps the Envoy default.",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": ["X25519MLKEM768", "X25519", "P-256", "P-384", "P-521"]
+                  }
+                }
+              }
+            },
             "clientIPDetection": {
               "type": "object",
               "properties": {
