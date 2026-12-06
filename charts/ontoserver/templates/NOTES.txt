@@ -29,6 +29,16 @@ Access
 {{- if .Values.ontoserver.tls.enabled }}
   TLS:           enabled (secret: {{ .Values.ontoserver.tls.certRef }})
 {{- end }}
+{{- $ctp := .Values.envoygateway.clientTrafficPolicy }}
+{{- if and .Values.ontoserver.gateway.enabled $ctp.enabled (or (has "X25519MLKEM768" $ctp.tls.ecdhCurves) (and $ctp.tls.postQuantum (not $ctp.tls.ecdhCurves))) }}
+  Key exchange:  post-quantum (X25519MLKEM768) offered first
+
+  WARNING: X25519MLKEM768 needs Envoy 1.33 or later (Envoy Gateway v1.3 or later).
+  An older Envoy rejects the listener configuration. Check the proxy version before
+  you rely on this gateway:
+
+    kubectl get pods -n {{ .Values.envoygateway.controlPlaneNamespace }} -l gateway.envoyproxy.io/owning-gateway-name={{ .Release.Name }}-gw -o jsonpath="{.items[*].spec.containers[?(@.name==\"envoy\")].image}"
+{{- end }}
 {{- else }}
 
 Access

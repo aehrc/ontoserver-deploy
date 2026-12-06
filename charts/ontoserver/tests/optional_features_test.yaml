@@ -118,6 +118,107 @@ tests:
           documentIndex: 0
           value: RELEASE-NAME-client-settings
 
+  - it: leaves client TLS settings to the Envoy default unless asked
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+    asserts:
+      - notExists:
+          path: spec.tls
+          documentIndex: 0
+
+  - it: offers the hybrid post-quantum group first when tls.postQuantum is on
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - X25519MLKEM768
+            - X25519
+            - P-256
+
+  - it: warns in the install notes that post-quantum TLS needs Envoy 1.33 or later
+    templates:
+      - templates/NOTES.txt
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+    asserts:
+      - matchRegexRaw:
+          pattern: X25519MLKEM768 needs Envoy 1\.33 or later
+
+  - it: gives no Envoy version warning when post-quantum TLS is off
+    templates:
+      - templates/NOTES.txt
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: X25519MLKEM768
+
+  - it: lets an explicit curve list override tls.postQuantum
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.postQuantum: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - P-384
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - P-384
+
+  - it: offers the configured key exchange groups in the given order
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - X25519MLKEM768
+        - X25519
+        - P-256
+    asserts:
+      - equal:
+          path: spec.tls.ecdhCurves
+          documentIndex: 0
+          value:
+            - X25519MLKEM768
+            - X25519
+            - P-256
+
+  - it: rejects a misspelt key exchange group
+    templates:
+      - templates/envoy-gateway-policies.yaml
+    set:
+      ontoserver.gateway.enabled: true
+      ontoserver.tls.enabled: true
+      envoygateway.clientTrafficPolicy.enabled: true
+      envoygateway.clientTrafficPolicy.tls.ecdhCurves:
+        - X25519MLKEM76
+    asserts:
+      - failedTemplate: {}
+
   - it: renders BackendTrafficPolicy with single global rate limit rule when no rateLimitUserAgents
     templates:
       - templates/envoy-gateway-policies.yaml

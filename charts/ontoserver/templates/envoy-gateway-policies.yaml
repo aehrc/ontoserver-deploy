@@ -22,6 +22,16 @@ spec:
     xForwardedFor:
       numTrustedHops: {{ .Values.envoygateway.clientTrafficPolicy.clientIPDetection.xForwardedFor.numTrustedHops }}
 {{- end }}
+{{- $tls := .Values.envoygateway.clientTrafficPolicy.tls }}
+{{- $curves := $tls.ecdhCurves }}
+{{- if and (not $curves) $tls.postQuantum }}
+{{- $curves = list "X25519MLKEM768" "X25519" "P-256" }}
+{{- end }}
+{{- with $curves }}
+  tls:
+    ecdhCurves:
+      {{- toYaml . | nindent 6 }}
+{{- end }}
 {{- end }}
 {{- if and .Values.ontoserver.gateway.enabled .Values.envoygateway.backendTrafficPolicy.enabled }}
 ---
