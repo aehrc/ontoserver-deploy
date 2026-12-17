@@ -7,10 +7,10 @@ metadata:
   labels:
     {{- include "ontoserver.labels" . | nindent 4 }}
 spec:
-  targetRef:
-    group: gateway.networking.k8s.io
-    kind: Gateway
-    name: {{ .Release.Name }}-gw
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}-gw
   timeout:
     http:
       idleTimeout: {{ .Values.envoygateway.clientTrafficPolicy.idleTimeout }}
@@ -42,10 +42,10 @@ metadata:
   labels:
     {{- include "ontoserver.labels" . | nindent 4 }}
 spec:
-  targetRef:
-    group: gateway.networking.k8s.io
-    kind: HTTPRoute
-    name: {{ .Release.Name }}-route
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}-route
   requestBuffer:
     limit: {{ .Values.envoygateway.backendTrafficPolicy.requestBufferLimit }}
   rateLimit:
