@@ -190,6 +190,8 @@ tests:
       envoygateway.costRateLimit.exemptSources: [192.0.2.10, 192.0.2.11]
       envoygateway.costRateLimit.genericAgents: [curl, Mozilla]
       envoygateway.costRateLimit.capMs.lookup: 1500
+      envoygateway.costRateLimit.maxRequestMs: 90000
+      envoygateway.costRateLimit.maxBundleScanBytes: 5000000
     template: templates/envoy-gateway-cost-rate-limit.yaml
     documentSelector:
       path: kind
@@ -217,6 +219,13 @@ tests:
       - equal:
           path: spec.lua[0].filterContext.bundleCeiling
           value: shadow
+      # Without these keys the script quietly uses its own built-in limits.
+      - equal:
+          path: spec.lua[0].filterContext.maxRequestMs
+          value: 90000
+      - equal:
+          path: spec.lua[0].filterContext.maxBundleScanBytes
+          value: 5000000
 
   - it: omits exemptSources and genericAgents when their lists are empty
     set:
