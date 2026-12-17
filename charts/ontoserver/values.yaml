@@ -490,15 +490,24 @@ envoygateway:
       serverMinute: 1200000
       ## @param envoygateway.costRateLimit.budgetsMs.serverHour   Server time all limited clients together may use per hour (0 leaves the rule out)
       serverHour: 18000000
-    ## @param envoygateway.costRateLimit.estimateMs  Cost charged on arrival, per FHIR operation name, so parallel requests count before they finish. Operations not listed are charged 0 on arrival. translate-unscoped is $translate without a ConceptMap id or url.
+    # estimateMs: cost charged on arrival, keyed by FHIR operation name without the $ (expand,
+    # lookup, translate ...), so parallel requests count before they finish. Operations not listed
+    # are charged 0 on arrival. Add keys for other operations as needed.
     estimateMs:
+      ## @param envoygateway.costRateLimit.estimateMs.translate-unscoped  Charged on arrival for $translate without a ConceptMap id or url parameter, which searches every ConceptMap
       translate-unscoped: 10000
-    ## @param envoygateway.costRateLimit.capMs  Most one request can cost, per FHIR operation name; also its cost if the client gives up first. default applies to operations not listed, none to requests without an operation (reads and searches).
+    # capMs: most one request can cost, keyed by FHIR operation name; also its cost if the client
+    # gives up first, because Ontoserver keeps working. Add keys for other operations as needed.
     capMs:
+      ## @param envoygateway.costRateLimit.capMs.default  Cap for operations not listed
       default: 2000
+      ## @param envoygateway.costRateLimit.capMs.none  Cap for requests without an operation (reads and searches)
       none: 20000
+      ## @param envoygateway.costRateLimit.capMs.expand  Cap for $expand
       expand: 5000
+      ## @param envoygateway.costRateLimit.capMs.translate  Cap for $translate scoped to one ConceptMap
       translate: 7000
+      ## @param envoygateway.costRateLimit.capMs.translate-unscoped  Cap for $translate without a ConceptMap id or url parameter
       translate-unscoped: 10000
     ## @param envoygateway.costRateLimit.maxRequestMs  Most any one request, a batch Bundle included, can cost. A batch Bundle whose entries' estimates add up to more is refused with 413.
     maxRequestMs: 120000
