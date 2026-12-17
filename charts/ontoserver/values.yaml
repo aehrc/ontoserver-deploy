@@ -466,6 +466,87 @@ envoygateway:
     ##     requests: 1
     ##     unit: Minute
     pathRateLimits: []
+  # costRateLimit charges each client the server time its requests use, instead of counting
+  # requests, so one client cannot take Ontoserver's capacity from everyone else. A Lua script
+  # (files/request-cost.lua) works out each request's cost, and global rate-limit rules count it
+  # per client IP, per tool (User-Agent product), and for the whole server. Budgets are in
+  # milliseconds of server time. See the README section "Cost-based rate limiting".
+  # Needs Envoy Gateway v1.7 or later, with Lua enabled (config.envoyGateway.extensionApis.enableLua)
+  # and a rate-limit backend (config.envoyGateway.rateLimit.backend, Redis or Valkey). Without
+  # either, Envoy Gateway cannot build the route and every Ontoserver request gets 500.
+  costRateLimit:
+    ## @param envoygateway.costRateLimit.enabled  Enable the cost-based rate limit (requires envoygateway.backendTrafficPolicy.enabled)
+    enabled: false
+    ## @param envoygateway.costRateLimit.shadowMode  Count and report, but never refuse: the access log shows which requests would have been refused. Set false to enforce (429 over budget, 413 for a too-costly batch Bundle).
+    shadowMode: true
+    budgetsMs:
+      ## @param envoygateway.costRateLimit.budgetsMs.perIpMinute  Server time each client IP may use per minute (0 leaves the rule out)
+      perIpMinute: 180000
+      ## @param envoygateway.costRateLimit.budgetsMs.perIpHour    Server time each client IP may use per hour (0 leaves the rule out)
+      perIpHour: 1200000
+      ## @param envoygateway.costRateLimit.budgetsMs.perToolHour  Server time each User-Agent product (tool) may use per hour, across all its IPs (0 leaves the rule out)
+      perToolHour: 3600000
+      ## @param envoygateway.costRateLimit.budgetsMs.serverMinute Server time all limited clients together may use per minute (0 leaves the rule out)
+      serverMinute: 1200000
+      ## @param envoygateway.costRateLimit.budgetsMs.serverHour   Server time all limited clients together may use per hour (0 leaves the rule out)
+      serverHour: 18000000
+    # estimateMs: cost charged on arrival, keyed by FHIR operation name without the $ (expand,
+    # lookup, translate ...), so parallel requests count before they finish. Operations not listed
+    # are charged 0 on arrival. Add keys for other operations as needed.
+    estimateMs:
+      ## @param envoygateway.costRateLimit.estimateMs.translate-unscoped  Charged on arrival for $translate without a ConceptMap id or url parameter, which searches every ConceptMap
+      translate-unscoped: 10000
+    # capMs: most one request can cost, keyed by FHIR operation name; also its cost if the client
+    # gives up first, because Ontoserver keeps working. Add keys for other operations as needed.
+    capMs:
+      ## @param envoygateway.costRateLimit.capMs.default  Cap for operations not listed
+      default: 2000
+      ## @param envoygateway.costRateLimit.capMs.none  Cap for requests without an operation (reads and searches)
+      none: 20000
+      ## @param envoygateway.costRateLimit.capMs.expand  Cap for $expand
+      expand: 5000
+      ## @param envoygateway.costRateLimit.capMs.translate  Cap for $translate scoped to one ConceptMap
+      translate: 7000
+      ## @param envoygateway.costRateLimit.capMs.translate-unscoped  Cap for $translate without a ConceptMap id or url parameter
+      translate-unscoped: 10000
+    ## @param envoygateway.costRateLimit.maxRequestMs  Most any one request, a batch Bundle included, can cost. A batch Bundle whose entries' estimates add up to more is refused with 413.
+    maxRequestMs: 120000
+    ## @param envoygateway.costRateLimit.maxBundleScanBytes  Bundles bigger than this are treated as uploads: not scanned for costly entries, charged their served time
+    maxBundleScanBytes: 10485760
+    ## @param envoygateway.costRateLimit.exemptSources  Client IPs that are never limited (exact addresses, not CIDRs)
+    exemptSources: []
+    ## @param envoygateway.costRateLimit.priorityOrigins  Browser app origins (scheme and host, lowercase, such as https://ontoserver.csiro.au) whose users count only against their own per-IP budgets, never the shared ones. Any client can send an Origin header, so list only apps you want to protect.
+    priorityOrigins: []
+    ## @param envoygateway.costRateLimit.genericAgents  User-Agent products shared by many unrelated clients (browsers, HTTP libraries), which get no per-tool budget. Each client still has its per-IP budget.
+    genericAgents:
+      - Mozilla
+      - curl
+      - libcurl
+      - Wget
+      - python-requests
+      - Python-urllib
+      - python-httpx
+      - aiohttp
+      - node
+      - undici
+      - axios
+      - node-fetch
+      - Go-http-client
+      - Java-http-client
+      - Apache-HttpClient
+      - okhttp
+      - ReactorNetty
+      - HAPI-FHIR
+      - fhir-core
+      - firely-sdk-client
+      - GuzzleHttp
+      - Dart
+      - Ruby
+      - PostmanRuntime
+      - insomnia
+      - Microsoft.Data.Mashup
+      - k6
+      - Uptime-Kuma
   securityPolicy:
     ## @param envoygateway.securityPolicy.enabled          Enable Envoy SecurityPolicy (requires ontoserver.gateway.enabled)
     enabled: false

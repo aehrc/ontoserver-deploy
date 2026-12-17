@@ -10,6 +10,10 @@
   {{- fail (printf "ontoserver.serverName '%s' must be one of hostNames: %v" $sn .Values.ontoserver.hostNames) }}
 {{- end }}
 
+{{- if and .Values.envoygateway.costRateLimit.enabled (not (and .Values.ontoserver.gateway.enabled .Values.envoygateway.backendTrafficPolicy.enabled)) }}
+  {{- fail "envoygateway.costRateLimit.enabled requires ontoserver.gateway.enabled and envoygateway.backendTrafficPolicy.enabled: its rules are part of the BackendTrafficPolicy." }}
+{{- end }}
+
 {{- if and .Values.ontoserver.ingress.enabled .Values.ontoserver.gateway.enabled }}
   {{- fail "You must choose between Ingress, Gateway API, or IngressRoute!" }}
 {{- end }}

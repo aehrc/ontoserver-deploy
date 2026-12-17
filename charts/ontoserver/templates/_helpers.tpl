@@ -188,3 +188,65 @@ Recreate
 {{ required "ontoserver.deployment.deploymentStrategy is required" .Values.ontoserver.deployment.deploymentStrategy }}
 {{- end -}}
 {{- end }}
+
+{{/*
+Global rules for the cost-based rate limit (envoygateway.costRateLimit), as a YAML list, or
+nothing when every budget is 0. Every rule counts only requests the Lua script marks
+x-ontoserver-ratelimit: limited. The per-IP minute rule charges the estimate on arrival and the
+rest ("topup") when the response starts, so a client cannot start many costly requests at once.
+The estimate is never refunded, because the counters only grow, so a fast answer still costs its
+whole estimate; that is right for a burst, but would wrongly add up over an hour. The other rules
+(per-IP hour, per tool, whole server) therefore charge only the served time. That also means a
+refused request does not drain the shared rules, so a client retrying after 429 blocks only itself.
+
+The per-IP rules count "limited" and "priority" requests; the shared rules count only "limited".
+So users of a browser app in priorityOrigins (Shrimp) keep their own per-IP budgets when other
+clients have used up the per-tool or whole-server budgets.
+
+The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the
+same client selectors one counter, which would merge the minute and hour budgets.
+*/}}
+{{- define "ontoserver.costRateLimitRules" -}}
+{{- $cost := .Values.envoygateway.costRateLimit -}}
+{{- $b := $cost.budgetsMs -}}
+{{- $limited := dict "headers" (list (dict "name" "x-ontoserver-ratelimit" "type" "Exact" "value" "limited")) -}}
+{{- $client := dict "headers" (list (dict "name" "x-ontoserver-ratelimit" "type" "RegularExpression" "value" "^(limited|priority)$")) -}}
+{{- $ns := "ontoserver.ratelimit" -}}
+{{- $clientCost := dict "request" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "estimate")) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "topup")) -}}
+{{- $servedCost := dict "request" (dict "from" "Number" "number" 0) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "served")) -}}
+{{- $ip := dict "sourceCIDR" (dict "type" "Distinct" "value" "0.0.0.0/0") -}}
+{{- $ipLow := dict "sourceCIDR" (dict "type" "Distinct" "value" "0.0.0.0/1") -}}
+{{- $ipHigh := dict "sourceCIDR" (dict "type" "Distinct" "value" "128.0.0.0/1") -}}
+{{- $tool := dict "headers" (list (dict "name" "x-ontoserver-tool" "type" "Distinct")) -}}
+{{- $specs := list
+  (list $b.perIpMinute "Minute" (list $client $ip) $clientCost)
+  (list $b.perIpHour "Hour" (list $client $ipLow) $servedCost)
+  (list $b.perIpHour "Hour" (list $client $ipHigh) $servedCost)
+  (list $b.perToolHour "Hour" (list $limited $tool) $servedCost)
+  (list $b.serverMinute "Minute" (list $limited) $servedCost)
+  (list $b.serverHour "Hour" (list $limited) $servedCost) -}}
+{{- $rules := list -}}
+{{- range $specs -}}
+{{- $requests := int64 (index . 0) -}}
+{{- if gt $requests 0 -}}
+{{- $rule := dict "clientSelectors" (index . 2) "limit" (dict "requests" $requests "unit" (index . 1)) "cost" (index . 3) -}}
+{{- if $cost.shadowMode -}}
+{{- $_ := set $rule "shadowMode" true -}}
+{{- end -}}
+{{- $rules = append $rules $rule -}}
+{{- end -}}
+{{- end -}}
+{{- if $rules -}}
+{{- toYaml $rules -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Access log fields for the cost-based rate limit, without braces. ratelimit_limit and
+ratelimit_remaining are the first x-ratelimit-* response headers, which the global rules set:
+remaining "0" with a windowed limit ("...;w=60") marks a request the rules refused, or in shadow
+mode would have refused.
+*/}}
+{{- define "ontoserver.costRateLimitLogFields" -}}
+"client_ip":"%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%","ratelimit_class":"%REQ(X-ONTOSERVER-RATELIMIT)%","ratelimit_tool":"%REQ(X-ONTOSERVER-TOOL)%","ratelimit_limit":"%RESP(X-RATELIMIT-LIMIT)%","ratelimit_remaining":"%RESP(X-RATELIMIT-REMAINING)%","cost_estimate_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:estimate)%","cost_served_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:served)%","ratelimit_would_refuse":"%DYNAMIC_METADATA(ontoserver.ratelimit:would_refuse)%"
+{{- end -}}

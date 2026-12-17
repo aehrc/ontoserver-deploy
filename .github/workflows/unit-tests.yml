@@ -78,6 +78,13 @@ jobs:
           helm unittest --strict ./charts/ontoserver-extras
           helm unittest --strict ./charts/ontoserver-indexer
 
+      # The cost-based rate limit's Lua script runs inside Envoy, where a mistake is only
+      # seen in production. Lua 5.1 is the language Envoy's LuaJIT implements.
+      - name: Test the request-cost Lua script
+        run: |
+          sudo apt-get install -y --no-install-recommends lua5.1
+          lua5.1 charts/ontoserver/tests/lua/request_cost_test.lua charts/ontoserver/files/request-cost.lua
+
       # Every shipped example must render. Chart-level validation (validate-values.yaml) can
       # otherwise reject the examples the README tells people to copy, with nothing catching it.
       - name: Render all examples

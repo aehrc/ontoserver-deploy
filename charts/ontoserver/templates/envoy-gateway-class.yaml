@@ -60,8 +60,14 @@ spec:
       settings:
         - format:
             type: Text
+            {{- $format := .Values.envoygateway.envoyProxy.accessLog.format | trim }}
+            {{- /* With the cost-based rate limit on, add the fields that show each request's
+                 cost and what the rules decided, which is how shadow mode reports. */}}
+            {{- if and .Values.envoygateway.costRateLimit.enabled (hasSuffix "}" $format) }}
+            {{- $format = printf "%s,%s}" (trimSuffix "}" $format) (include "ontoserver.costRateLimitLogFields" .) }}
+            {{- end }}
             text: |-
-              {{ .Values.envoygateway.envoyProxy.accessLog.format | trim }}
+              {{ $format }}
           sinks:
             - type: File
               file:
