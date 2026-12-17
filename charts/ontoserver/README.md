@@ -309,6 +309,12 @@ helm plugin install https://github.com/helm-unittest/helm-unittest
 helm unittest ./charts/ontoserver
 ```
 
+The Lua script for the [cost-based rate limit](#cost-based-rate-limiting) has its own behaviour tests, which need a Lua interpreter (CI uses Lua 5.1, as Envoy does):
+
+```bash
+lua charts/ontoserver/tests/lua/request_cost_test.lua charts/ontoserver/files/request-cost.lua
+```
+
 ### Integration Tests
 
 Integration tests run against a live deployment using `helm test`. They require no extra plugins — just a running cluster with the chart installed.
@@ -754,6 +760,7 @@ See the [top-level examples directory](https://github.com/aehrc/ontoserver-deplo
 | `ontoserver.opentelemetry.instrumentation.enabled` | [OpenTelemetry Operator](https://opentelemetry.io/docs/kubernetes/operator/) installed |
 | `envoygateway.*` policies | [Envoy Gateway](https://gateway.envoyproxy.io/) CRDs installed |
 | `envoygateway.clientTrafficPolicy.tls.postQuantum` or `tls.ecdhCurves` with `X25519MLKEM768` | Envoy Gateway v1.3 or later (Envoy 1.33 or later) |
+| `envoygateway.costRateLimit.enabled` | Envoy Gateway v1.7 or later, with Lua enabled and a rate-limit backend (Redis or Valkey). See [Cost-based rate limiting](#cost-based-rate-limiting): without them every Ontoserver request gets `500` |
 | `envoygateway.gatewayServiceMonitor.enabled` | [Envoy Gateway](https://gateway.envoyproxy.io/) installed + [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs installed |
 | `traefik.ingressRoute.enabled` | [Traefik](https://doc.traefik.io/traefik/) installed with CRD support (`traefik.io/v1alpha1` for v3, `traefik.containo.us/v1alpha1` for v2) |
 | `ontoserver.externalSecret.enabled` | [External Secrets Operator](https://external-secrets.io/) installed |
@@ -1083,7 +1090,11 @@ A batch or transaction Bundle posted to `/fhir` costs the sum of its entries. A 
 
 #### Prerequisites
 
-The global rules need Envoy Gateway to run its rate-limit service with a Redis-compatible store, and the script needs Lua enabled. In the Envoy Gateway (`gateway-helm`) values:
+> [!WARNING]
+> Check these before you enable the cost limit. If either is missing, Envoy Gateway cannot build the route, and **every request to Ontoserver gets `500`**. Envoy Gateway does not fall back to running without the limit.
+
+- **Envoy Gateway v1.7 or later.** Earlier versions have no `shadowMode` on rate-limit rules: v1.6 drops the field and enforces the rules, and v1.5 and older reject the policy.
+- **Lua enabled, and a rate-limit service with a Redis-compatible store.** In the Envoy Gateway (`gateway-helm`) values:
 
 ```yaml
 config:
@@ -1097,7 +1108,14 @@ config:
           url: <redis-or-valkey-service>:6379
 ```
 
-The limit fails open: if the rate-limit service or its store is down, requests go through, limited only by the local request limits.
+After enabling, check that Envoy Gateway accepted both policies, and that Ontoserver still answers:
+
+```bash
+kubectl -n <namespace> get backendtrafficpolicy,envoyextensionpolicy \
+  -o custom-columns='NAME:.metadata.name,ACCEPTED:.status.ancestors[0].conditions[?(@.type=="Accepted")].status'
+```
+
+Both must show `True`. Once the route is built, the limit fails open: if the rate-limit service or its store goes down, requests go through, limited only by the local request limits.
 
 Each rule counts the client IP Envoy sees. Behind a load balancer, set up PROXY protocol or `clientIPDetection` (see [Traffic Policies](#traffic-policies)), or every client shares the load balancer's address and one budget. The per-IP rules match IPv4 clients only; IPv6 clients are limited by the per-tool and whole-server budgets.
 
@@ -1113,7 +1131,7 @@ Each rule counts the client IP Envoy sees. Behind a load balancer, set up PROXY 
        enabled: true
    ```
 
-2. **Read what clients would have experienced.** With `envoygateway.createGatewayClass: true`, the chart adds these fields to its access log: `client_ip`, `ratelimit_tool`, `ratelimit_limit`, `ratelimit_remaining`, `cost_estimate_ms`, `cost_served_ms` and `ratelimit_would_refuse`. If you manage the EnvoyProxy yourself, add them to its access log format (see `ontoserver.costRateLimitLogFields` in `templates/_helpers.tpl`). A request the rules would have refused has `ratelimit_remaining` of `0` and a windowed `ratelimit_limit`, such as `120000, 120000;w=60`. A Bundle over the ceiling has `ratelimit_would_refuse` of `bundle-ceiling`. In Loki, for example:
+2. **Read what clients would have experienced.** With `envoygateway.createGatewayClass: true`, the chart adds these fields to its access log: `client_ip`, `ratelimit_class`, `ratelimit_tool`, `ratelimit_limit`, `ratelimit_remaining`, `cost_estimate_ms`, `cost_served_ms` and `ratelimit_would_refuse`. It adds them only to a single-line JSON format that ends in `}`, as the default does; with any other `accessLog.format`, add them yourself. If you manage the EnvoyProxy yourself, add them to its access log format too (see `ontoserver.costRateLimitLogFields` in `templates/_helpers.tpl`). A request the rules would have refused has `ratelimit_remaining` of `0` and a windowed `ratelimit_limit`, such as `120000, 120000;w=60`. A Bundle over the ceiling has `ratelimit_would_refuse` of `bundle-ceiling`. In Loki, for example:
 
    ```logql
    sum by (client_ip, ratelimit_tool) (count_over_time(
@@ -1132,6 +1150,13 @@ Each rule counts the client IP Envoy sees. Behind a load balancer, set up PROXY 
 - Every other client is unaffected, and is protected from the one using too much.
 
 The added delay is the rate-limit service call, about 0.5 ms typical and 4 ms at the 99th percentile on CSIRO's R4 server.
+
+#### Known limits of the estimate
+
+The script reads only the request line and, for Bundles, the body. Two cases are charged more than they cost, never less:
+
+- A `POST` to `ConceptMap/$translate` that names the ConceptMap in a `Parameters` body is charged as an unscoped `$translate` on arrival (`estimateMs.translate-unscoped`), because the script does not read the body of operation requests.
+- In a Bundle, the script counts every `"url"` in the body, including canonical and extension urls inside resources. Those extra entries raise the Bundle's cap, but not its estimate, so a Bundle that finishes is still charged only the time it took.
 
 ### Post-quantum TLS key exchange
 

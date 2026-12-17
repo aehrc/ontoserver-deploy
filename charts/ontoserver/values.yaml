@@ -471,9 +471,9 @@ envoygateway:
   # (files/request-cost.lua) works out each request's cost, and global rate-limit rules count it
   # per client IP, per tool (User-Agent product), and for the whole server. Budgets are in
   # milliseconds of server time. See the README section "Cost-based rate limiting".
-  # Envoy Gateway must have Lua enabled (config.envoyGateway.extensionApis.enableLua) and a rate
-  # limit backend (config.envoyGateway.rateLimit.backend, Redis or Valkey). Without the backend the
-  # global rules are not applied.
+  # Needs Envoy Gateway v1.7 or later, with Lua enabled (config.envoyGateway.extensionApis.enableLua)
+  # and a rate-limit backend (config.envoyGateway.rateLimit.backend, Redis or Valkey). Without
+  # either, Envoy Gateway cannot build the route and every Ontoserver request gets 500.
   costRateLimit:
     ## @param envoygateway.costRateLimit.enabled  Enable the cost-based rate limit (requires envoygateway.backendTrafficPolicy.enabled)
     enabled: false
