@@ -1072,7 +1072,7 @@ The chart adds three things when `envoygateway.costRateLimit.enabled` is true:
    - on arrival, an estimate for the operation (`estimateMs`), so a client cannot start many costly requests at once;
    - when the response starts, the rest: the time Ontoserver took, up to a cap for the operation (`capMs`). The cap stops an overloaded server charging every client for its own slowness.
 
-   If the client gives up first, it is charged the cap, because Ontoserver keeps working.
+   If the client gives up first, it is charged the cap, because Ontoserver keeps working. The estimate is never refunded, because the counters only grow: a request that finishes faster than its estimate still costs the whole estimate. So only the per-IP minute budget, which guards against bursts, charges the estimate. The other budgets charge the time Ontoserver really took.
 2. **An EnvoyExtensionPolicy** that runs the script on the Ontoserver route, with its settings from values.
 3. **Global rate-limit rules** in the BackendTrafficPolicy. They count each client's cost against these budgets (`budgetsMs`, in milliseconds):
 
@@ -1086,7 +1086,7 @@ The chart adds three things when `envoygateway.costRateLimit.enabled` is true:
 
    Set a budget to 0 to leave its rule out. The per-tool budget skips products that many unrelated clients share, such as browsers and HTTP libraries (`genericAgents`); those clients still have their per-IP budgets. Client IPs in `exemptSources` are never limited.
 
-A batch or transaction Bundle posted to `/fhir` costs the sum of its entries. A Bundle whose entries' estimates add up to more than `maxRequestMs` is refused with `413`, so a batch cannot buy many costly calls for the price of one request. Bundles over `maxBundleScanBytes` (10 MB) are treated as uploads, such as a large CodeSystem: they are not scanned, and are charged their served time like any other request.
+A batch or transaction Bundle posted to `/fhir` is estimated at its costliest entry, because Ontoserver runs a batch's entries one after another, and is charged the time the whole batch took, up to the sum of its entries' caps. A Bundle whose entries' estimates add up to more than `maxRequestMs` is refused with `413`, so one request cannot queue an unbounded amount of costly work. Bundles over `maxBundleScanBytes` (10 MB) are treated as uploads, such as a large CodeSystem: they are not scanned, and are charged their served time like any other request.
 
 #### Prerequisites
 
@@ -1131,7 +1131,7 @@ Each rule counts the client IP Envoy sees. Behind a load balancer, set up PROXY 
        enabled: true
    ```
 
-2. **Read what clients would have experienced.** With `envoygateway.createGatewayClass: true`, the chart adds these fields to its access log: `client_ip`, `ratelimit_class`, `ratelimit_tool`, `ratelimit_limit`, `ratelimit_remaining`, `cost_estimate_ms`, `cost_served_ms` and `ratelimit_would_refuse`. It adds them only to a single-line JSON format that ends in `}`, as the default does; with any other `accessLog.format`, add them yourself. If you manage the EnvoyProxy yourself, add them to its access log format too (see `ontoserver.costRateLimitLogFields` in `templates/_helpers.tpl`). A request the rules would have refused has `ratelimit_remaining` of `0` and a windowed `ratelimit_limit`, such as `120000, 120000;w=60`. A Bundle over the ceiling has `ratelimit_would_refuse` of `bundle-ceiling`. In Loki, for example:
+2. **Read what clients would have experienced.** With `envoygateway.createGatewayClass: true`, the chart adds these fields to its access log: `client_ip`, `ratelimit_class`, `ratelimit_tool`, `ratelimit_limit`, `ratelimit_remaining`, `cost_estimate_ms`, `cost_served_ms` and `ratelimit_would_refuse`. Envoy writes cost values of 100,000 ms or more in scientific notation, such as `1.2e+05`; Loki's `unwrap` reads them correctly, but scripts that parse the log must too. It adds them only to a single-line JSON format that ends in `}`, as the default does; with any other `accessLog.format`, add them yourself. If you manage the EnvoyProxy yourself, add them to its access log format too (see `ontoserver.costRateLimitLogFields` in `templates/_helpers.tpl`). A request the rules would have refused has `ratelimit_remaining` of `0` and a windowed `ratelimit_limit`, such as `120000, 120000;w=60`. A Bundle over the ceiling has `ratelimit_would_refuse` of `bundle-ceiling`. In Loki, for example:
 
    ```logql
    sum by (client_ip, ratelimit_tool) (count_over_time(

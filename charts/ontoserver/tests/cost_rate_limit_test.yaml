@@ -89,6 +89,31 @@ tests:
             requests: 1200000
             unit: Hour
 
+  # The arrival estimate is never refunded, so over an hour it would add up to far more than the
+  # time a client really used (a Shrimp user on R4: 16,925 s charged for 601 s served).
+  - it: charges the per-IP hour rules only the served time
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - equal:
+          path: spec.rateLimit.global.rules[1].cost
+          value:
+            request:
+              from: Number
+              number: 0
+            response:
+              from: Metadata
+              metadata:
+                namespace: ontoserver.ratelimit
+                key: served
+      - equal:
+          path: spec.rateLimit.global.rules[2].cost.response.metadata.key
+          value: served
+
   - it: charges the shared rules only served time, so refused requests do not drain them
     set:
       envoygateway.costRateLimit.enabled: true

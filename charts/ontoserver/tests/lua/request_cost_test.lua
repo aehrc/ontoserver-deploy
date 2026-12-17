@@ -144,12 +144,20 @@ check("Bundle over the ceiling is refused", r.status, "413")
 r = request { method = "POST", path = "/fhir", body = bundle(thirteen), context = { bundleCeiling = "shadow" }, elapsed = 50 }
 check("shadow: Bundle over the ceiling goes through", r.status, nil)
 check("shadow: Bundle over the ceiling is marked", r.would_refuse, "bundle-ceiling")
-check("shadow: Bundle over the ceiling is charged the ceiling", r.estimate, 120000)
+check("shadow: Bundle over the ceiling is still estimated at its costliest entry", r.estimate, 10000)
 local twelve = {}
 for i = 1, 12 do twelve[i] = "ConceptMap/$translate?code=" .. i end
 r = request { method = "POST", path = "/fhir/", body = bundle(twelve) }
 check("Bundle at the ceiling goes through", r.status, nil)
-check("Bundle estimate is the sum of its entries", r.estimate, 120000)
+-- Ontoserver runs a batch's entries one after another, so on arrival the batch
+-- holds the server like its costliest entry, and pays the rest when it ends.
+check("Bundle estimate is its costliest entry, not the sum", r.estimate, 10000)
+check("Bundle cap is the sum of its entries' caps", r.cap, 120000)
+r = request { method = "POST", path = "/fhir/", body = bundle(twelve), elapsed = 45000 }
+check("slow Bundle: the time past the estimate is topped up", r.topup, 35000)
+r = request { method = "POST", path = "/fhir", body = bundle({ "ValueSet/$expand?url=x", "ConceptMap/$translate?code=1" }),
+              context = { ["estimateMs.expand"] = 3000 } }
+check("mixed Bundle estimate is the largest entry's", r.estimate, 10000)
 r = request { method = "POST", path = "/fhir?_format=json", body = bundle({ "ValueSet/$expand?url=x", "CodeSystem/$lookup?code=1" }) }
 check("Bundle cap is the sum of its entries' caps", r.cap, 7000)
 r = request { method = "POST", path = "/fhir", body = '<Bundle xmlns="http://hl7.org/fhir"><entry><request><url value="ConceptMap/$translate?code=1"/></request></entry></Bundle>' }

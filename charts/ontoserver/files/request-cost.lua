@@ -40,8 +40,10 @@
 --   maxBundleScanBytes      Bundles bigger than this (10485760 if unset) are
 --                           uploads: not scanned, charged their served time.
 -- An unscoped ConceptMap/$translate is the operation "translate-unscoped".
--- A batch or transaction Bundle (POST to the FHIR base) costs the sum of its
--- entries' estimates and caps, read from each entry's request url in the body.
+-- A batch or transaction Bundle (POST to the FHIR base) is estimated at its
+-- costliest entry, because Ontoserver runs the entries one after another, and
+-- capped at the sum of its entries' caps. The entries are read from each
+-- entry's request url in the body.
 --
 -- It also sets two request headers for the rules' client selectors, always
 -- replacing whatever the client sent:
@@ -151,8 +153,13 @@ local function is_bundle_post(handle, path)
     and (path:match("^/fhir/?$") or path:match("^/fhir/?%?")) ~= nil
 end
 
--- Sums of a Bundle's entries' estimates and caps. Each entry's request url is
--- relative, e.g. "ConceptMap/$translate?code=..."; JSON and XML are both read.
+-- A Bundle's estimate, cap and summed estimate. Ontoserver runs a batch's
+-- entries one after another on the request's thread, so on arrival a Bundle
+-- holds the server like its costliest entry: the estimate is the largest
+-- entry's. The cap is the sum of the entries' caps, so the time the whole batch
+-- takes is still charged when it ends. The summed estimate is for the ceiling
+-- check. Each entry's request url is relative, e.g.
+-- "ConceptMap/$translate?code=..."; JSON and XML are both read.
 local function bundle_limits(handle)
   local body = handle:body()
   -- Large Bundles are uploads (CodeSystems and the like; Ontoserver accepts up
@@ -161,13 +168,13 @@ local function bundle_limits(handle)
   -- request: nothing on arrival, served time up to the ceiling.
   local max_scan = context_number(handle, "maxBundleScanBytes") or FALLBACK_MAX_BUNDLE_SCAN_BYTES
   if body ~= nil and body:length() > max_scan then
-    return 0, context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS
+    return 0, context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS, 0
   end
   local text = body and body:getBytes(0, body:length()) or ""
-  local estimate, cap, entries = 0, 0, 0
+  local estimate, cap, total, entries = 0, 0, 0, 0
   local function add(url)
     local e, c = limits_for(handle, "/" .. url)
-    estimate, cap, entries = estimate + e, cap + c, entries + 1
+    estimate, cap, total, entries = math.max(estimate, e), cap + c, total + e, entries + 1
   end
   for url in text:gmatch('"url"%s*:%s*"([^"]*)"') do
     add(url)
@@ -176,9 +183,10 @@ local function bundle_limits(handle)
     add(url)
   end
   if entries == 0 then
-    return limits_for(handle, "/fhir")
+    estimate, cap = limits_for(handle, "/fhir")
+    return estimate, cap, estimate
   end
-  return estimate, cap
+  return estimate, cap, total
 end
 
 function envoy_on_request(handle)
@@ -187,10 +195,11 @@ function envoy_on_request(handle)
   local estimate, cap
   local max_ms = context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS
   if is_bundle_post(handle, path) then
-    estimate, cap = bundle_limits(handle)
-    if estimate > max_ms then
+    local total
+    estimate, cap, total = bundle_limits(handle)
+    if total > max_ms then
       -- Shadow mode (filter context bundleCeiling = "shadow"): let the batch
-      -- through, charged at the ceiling, and record that it would be refused.
+      -- through, and record that it would be refused.
       if context_text(handle, "bundleCeiling") == "shadow" then
         handle:streamInfo():dynamicMetadata():set(NS, "would_refuse", "bundle-ceiling")
       else

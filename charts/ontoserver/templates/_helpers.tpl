@@ -192,10 +192,12 @@ Recreate
 {{/*
 Global rules for the cost-based rate limit (envoygateway.costRateLimit), as a YAML list, or
 nothing when every budget is 0. Every rule counts only requests the Lua script marks
-x-ontoserver-ratelimit: limited. The per-IP rules charge the estimate on arrival and the rest
-("topup") when the response starts, so a client cannot start many costly requests at once. The
-shared rules (per tool, whole server) charge only the served time, so a refused request does not
-drain them and a client retrying after 429 blocks only itself.
+x-ontoserver-ratelimit: limited. The per-IP minute rule charges the estimate on arrival and the
+rest ("topup") when the response starts, so a client cannot start many costly requests at once.
+The estimate is never refunded, because the counters only grow, so a fast answer still costs its
+whole estimate; that is right for a burst, but would wrongly add up over an hour. The other rules
+(per-IP hour, per tool, whole server) therefore charge only the served time. That also means a
+refused request does not drain the shared rules, so a client retrying after 429 blocks only itself.
 
 The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the
 same client selectors one counter, which would merge the minute and hour budgets.
@@ -213,8 +215,8 @@ same client selectors one counter, which would merge the minute and hour budgets
 {{- $tool := dict "headers" (list (dict "name" "x-ontoserver-tool" "type" "Distinct")) -}}
 {{- $specs := list
   (list $b.perIpMinute "Minute" (list $limited $ip) $clientCost)
-  (list $b.perIpHour "Hour" (list $limited $ipLow) $clientCost)
-  (list $b.perIpHour "Hour" (list $limited $ipHigh) $clientCost)
+  (list $b.perIpHour "Hour" (list $limited $ipLow) $servedCost)
+  (list $b.perIpHour "Hour" (list $limited $ipHigh) $servedCost)
   (list $b.perToolHour "Hour" (list $limited $tool) $servedCost)
   (list $b.serverMinute "Minute" (list $limited) $servedCost)
   (list $b.serverHour "Hour" (list $limited) $servedCost) -}}
