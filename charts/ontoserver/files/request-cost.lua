@@ -41,8 +41,8 @@
 --                           uploads: not scanned, charged their served time.
 -- An unscoped ConceptMap/$translate is the operation "translate-unscoped".
 -- A batch or transaction Bundle (POST to the FHIR base) is estimated at its
--- costliest entry, because Ontoserver runs the entries one after another, and
--- capped at the sum of its entries' caps. The entries are read from each
+-- costliest entry, because Ontoserver runs entries on a small thread pool that
+-- all batches share, and capped at the sum of its entries' caps. The entries are read from each
 -- entry's request url in the body.
 --
 -- It also sets two request headers for the rules' client selectors, always
@@ -153,11 +153,12 @@ local function is_bundle_post(handle, path)
     and (path:match("^/fhir/?$") or path:match("^/fhir/?%?")) ~= nil
 end
 
--- A Bundle's estimate, cap and summed estimate. Ontoserver runs a batch's
--- entries one after another on the request's thread, so on arrival a Bundle
--- holds the server like its costliest entry: the estimate is the largest
--- entry's. The cap is the sum of the entries' caps, so the time the whole batch
--- takes is still charged when it ends. The summed estimate is for the ceiling
+-- A Bundle's estimate, cap and summed estimate. Ontoserver hands a batch's
+-- entries to a thread pool that all batches share (4 threads on R4) and queues
+-- the rest, so a Bundle never runs all its entries at once: the estimate is the
+-- largest entry's. The cap is the sum of the entries' caps, so the time the
+-- whole batch takes is still charged when it ends. That time is wall time, so
+-- a batch whose entries ran in parallel is undercharged by up to the pool size. The summed estimate is for the ceiling
 -- check. Each entry's request url is relative, e.g.
 -- "ConceptMap/$translate?code=..."; JSON and XML are both read.
 local function bundle_limits(handle)

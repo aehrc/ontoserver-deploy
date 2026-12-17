@@ -149,8 +149,8 @@ local twelve = {}
 for i = 1, 12 do twelve[i] = "ConceptMap/$translate?code=" .. i end
 r = request { method = "POST", path = "/fhir/", body = bundle(twelve) }
 check("Bundle at the ceiling goes through", r.status, nil)
--- Ontoserver runs a batch's entries one after another, so on arrival the batch
--- holds the server like its costliest entry, and pays the rest when it ends.
+-- Ontoserver queues a batch's entries on a small shared thread pool, so on
+-- arrival the batch is estimated at its costliest entry, and pays the rest when it ends.
 check("Bundle estimate is its costliest entry, not the sum", r.estimate, 10000)
 check("Bundle cap is the sum of its entries' caps", r.cap, 120000)
 r = request { method = "POST", path = "/fhir/", body = bundle(twelve), elapsed = 45000 }

@@ -1086,7 +1086,7 @@ The chart adds three things when `envoygateway.costRateLimit.enabled` is true:
 
    Set a budget to 0 to leave its rule out. The per-tool budget skips products that many unrelated clients share, such as browsers and HTTP libraries (`genericAgents`); those clients still have their per-IP budgets. Client IPs in `exemptSources` are never limited.
 
-A batch or transaction Bundle posted to `/fhir` is estimated at its costliest entry, because Ontoserver runs a batch's entries one after another, and is charged the time the whole batch took, up to the sum of its entries' caps. A Bundle whose entries' estimates add up to more than `maxRequestMs` is refused with `413`, so one request cannot queue an unbounded amount of costly work. Bundles over `maxBundleScanBytes` (10 MB) are treated as uploads, such as a large CodeSystem: they are not scanned, and are charged their served time like any other request.
+A batch or transaction Bundle posted to `/fhir` is estimated at its costliest entry, because Ontoserver runs batch entries on a small thread pool that all batches share, so a batch never runs all its entries at once. When it ends it is charged the time the whole batch took, up to the sum of its entries' caps. That is wall time, so a batch whose entries ran in parallel is undercharged by up to the pool size. A Bundle whose entries' estimates add up to more than `maxRequestMs` is refused with `413`, so one request cannot queue an unbounded amount of costly work. Bundles over `maxBundleScanBytes` (10 MB) are treated as uploads, such as a large CodeSystem: they are not scanned, and are charged their served time like any other request.
 
 #### Prerequisites
 
