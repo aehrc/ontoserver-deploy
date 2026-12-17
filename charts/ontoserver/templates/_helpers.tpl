@@ -199,6 +199,10 @@ whole estimate; that is right for a burst, but would wrongly add up over an hour
 (per-IP hour, per tool, whole server) therefore charge only the served time. That also means a
 refused request does not drain the shared rules, so a client retrying after 429 blocks only itself.
 
+The per-IP rules count "limited" and "priority" requests; the shared rules count only "limited".
+So users of a browser app in priorityOrigins (Shrimp) keep their own per-IP budgets when other
+clients have used up the per-tool or whole-server budgets.
+
 The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the
 same client selectors one counter, which would merge the minute and hour budgets.
 */}}
@@ -206,6 +210,7 @@ same client selectors one counter, which would merge the minute and hour budgets
 {{- $cost := .Values.envoygateway.costRateLimit -}}
 {{- $b := $cost.budgetsMs -}}
 {{- $limited := dict "headers" (list (dict "name" "x-ontoserver-ratelimit" "type" "Exact" "value" "limited")) -}}
+{{- $client := dict "headers" (list (dict "name" "x-ontoserver-ratelimit" "type" "RegularExpression" "value" "^(limited|priority)$")) -}}
 {{- $ns := "ontoserver.ratelimit" -}}
 {{- $clientCost := dict "request" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "estimate")) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "topup")) -}}
 {{- $servedCost := dict "request" (dict "from" "Number" "number" 0) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "served")) -}}
@@ -214,9 +219,9 @@ same client selectors one counter, which would merge the minute and hour budgets
 {{- $ipHigh := dict "sourceCIDR" (dict "type" "Distinct" "value" "128.0.0.0/1") -}}
 {{- $tool := dict "headers" (list (dict "name" "x-ontoserver-tool" "type" "Distinct")) -}}
 {{- $specs := list
-  (list $b.perIpMinute "Minute" (list $limited $ip) $clientCost)
-  (list $b.perIpHour "Hour" (list $limited $ipLow) $servedCost)
-  (list $b.perIpHour "Hour" (list $limited $ipHigh) $servedCost)
+  (list $b.perIpMinute "Minute" (list $client $ip) $clientCost)
+  (list $b.perIpHour "Hour" (list $client $ipLow) $servedCost)
+  (list $b.perIpHour "Hour" (list $client $ipHigh) $servedCost)
   (list $b.perToolHour "Hour" (list $limited $tool) $servedCost)
   (list $b.serverMinute "Minute" (list $limited) $servedCost)
   (list $b.serverHour "Hour" (list $limited) $servedCost) -}}

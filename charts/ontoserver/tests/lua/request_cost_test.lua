@@ -19,6 +19,7 @@ local DEFAULTS = {
   maxBundleScanBytes = 10485760,
   bundleCeiling = "enforce",
   exemptSources = "192.0.2.10,192.0.2.11",
+  priorityOrigins = "https://ontoserver.csiro.au",
   genericAgents = "curl,Mozilla,python-requests",
 }
 
@@ -131,6 +132,16 @@ r = request { path = "/fhir/metadata", ip = "192.0.2.11" }
 check("exempt source", r.class, "exempt")
 r = request { path = "/fhir/metadata", headers = { ["x-ontoserver-ratelimit"] = "exempt" } }
 check("a client cannot exempt itself", r.class, "limited")
+-- Browser apps on a listed origin (Shrimp) get their own class, which the
+-- shared rules do not count.
+r = request { path = "/fhir/metadata", headers = { origin = "https://ontoserver.csiro.au" } }
+check("listed origin is priority", r.class, "priority")
+r = request { path = "/fhir/metadata", headers = { origin = "https://Ontoserver.CSIRO.au/" } }
+check("origin match ignores case and a trailing slash", r.class, "priority")
+r = request { path = "/fhir/metadata", headers = { origin = "https://ontoserver.csiro.au.evil.example" } }
+check("an origin that only starts like a listed one is limited", r.class, "limited")
+r = request { path = "/fhir/metadata", ip = "192.0.2.10", headers = { origin = "https://ontoserver.csiro.au" } }
+check("an exempt source stays exempt with a listed origin", r.class, "exempt")
 r = request { path = "/fhir/metadata", agent = "gph-snomed-lookup/0.4.5 (+https://example.org)" }
 check("tool is the product name without its version", r.tool, "gph-snomed-lookup")
 r = request { path = "/fhir/metadata", agent = "python-requests/2.32.0", headers = { ["x-ontoserver-tool"] = "spoofed" } }
@@ -144,24 +155,21 @@ check("Bundle over the ceiling is refused", r.status, "413")
 r = request { method = "POST", path = "/fhir", body = bundle(thirteen), context = { bundleCeiling = "shadow" }, elapsed = 50 }
 check("shadow: Bundle over the ceiling goes through", r.status, nil)
 check("shadow: Bundle over the ceiling is marked", r.would_refuse, "bundle-ceiling")
-check("shadow: Bundle over the ceiling is still estimated at its costliest entry", r.estimate, 10000)
+check("shadow: Bundle over the ceiling costs nothing on arrival", r.estimate, 0)
 local twelve = {}
 for i = 1, 12 do twelve[i] = "ConceptMap/$translate?code=" .. i end
 r = request { method = "POST", path = "/fhir/", body = bundle(twelve) }
 check("Bundle at the ceiling goes through", r.status, nil)
--- Ontoserver queues a batch's entries on a small shared thread pool, so on
--- arrival the batch is estimated at its costliest entry, and pays the rest when it ends.
-check("Bundle estimate is its costliest entry, not the sum", r.estimate, 10000)
+-- Ontoserver's shared batch thread pool already limits batch work, so a batch
+-- pays only its served time: nothing on arrival, however costly its entries.
+check("Bundle of costly entries costs nothing on arrival", r.estimate, 0)
 check("Bundle cap is the sum of its entries' caps", r.cap, 120000)
 r = request { method = "POST", path = "/fhir/", body = bundle(twelve), elapsed = 45000 }
-check("slow Bundle: the time past the estimate is topped up", r.topup, 35000)
-r = request { method = "POST", path = "/fhir", body = bundle({ "ValueSet/$expand?url=x", "ConceptMap/$translate?code=1" }),
-              context = { ["estimateMs.expand"] = 3000 } }
-check("mixed Bundle estimate is the largest entry's", r.estimate, 10000)
+check("slow Bundle is charged its whole served time when it ends", r.topup, 45000)
 r = request { method = "POST", path = "/fhir?_format=json", body = bundle({ "ValueSet/$expand?url=x", "CodeSystem/$lookup?code=1" }) }
 check("Bundle cap is the sum of its entries' caps", r.cap, 7000)
 r = request { method = "POST", path = "/fhir", body = '<Bundle xmlns="http://hl7.org/fhir"><entry><request><url value="ConceptMap/$translate?code=1"/></request></entry></Bundle>' }
-check("XML Bundle entries are read", r.estimate, 10000)
+check("XML Bundle entries are read", r.cap, 10000)
 local padding = ',"meta":{"tag":[{"code":"' .. string.rep("x", 2000) .. '"}]}'
 r = request { method = "POST", path = "/fhir", body = bundle(thirteen, padding), context = { maxBundleScanBytes = 1000 } }
 check("Bundle over maxBundleScanBytes is not scanned or refused", r.status, nil)

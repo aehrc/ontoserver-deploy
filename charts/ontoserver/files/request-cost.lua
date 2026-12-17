@@ -40,15 +40,21 @@
 --   maxBundleScanBytes      Bundles bigger than this (10485760 if unset) are
 --                           uploads: not scanned, charged their served time.
 -- An unscoped ConceptMap/$translate is the operation "translate-unscoped".
--- A batch or transaction Bundle (POST to the FHIR base) is estimated at its
--- costliest entry, because Ontoserver runs entries on a small thread pool that
--- all batches share, and capped at the sum of its entries' caps. The entries are read from each
--- entry's request url in the body.
+-- A batch or transaction Bundle (POST to the FHIR base) costs nothing on
+-- arrival and pays its served time, capped at the sum of its entries' caps,
+-- because Ontoserver already limits batch work with a small thread pool that
+-- all batches share. The entries are read from each entry's request url in the
+-- body.
 --
 -- It also sets two request headers for the rules' client selectors, always
 -- replacing whatever the client sent:
 --   x-ontoserver-ratelimit  "exempt" for a source IP in exemptSources
---                           (comma-separated), otherwise "limited"
+--                           (comma-separated); "priority" for a browser app
+--                           whose Origin is in priorityOrigins (comma-separated,
+--                           such as https://ontoserver.csiro.au for Shrimp);
+--                           otherwise "limited". Priority requests count only
+--                           against their own per-IP budgets, never the shared
+--                           ones, so other clients cannot use up their room.
 --   x-ontoserver-tool       the User-Agent's product name without its version
 --                           (gph-snomed-lookup/0.4.5 -> gph-snomed-lookup), so
 --                           a tool spread over many IPs shares one budget. Not
@@ -107,8 +113,11 @@ end
 
 local function classify(handle)
   local headers = handle:headers()
+  local origin = (headers:get("origin") or ""):lower():gsub("/+$", "")
   if listed(handle, "exemptSources", client_ip(handle)) then
     headers:replace(CLASS_HEADER, "exempt")
+  elseif origin ~= "" and listed(handle, "priorityOrigins", origin) then
+    headers:replace(CLASS_HEADER, "priority")
   else
     headers:replace(CLASS_HEADER, "limited")
   end
@@ -153,13 +162,15 @@ local function is_bundle_post(handle, path)
     and (path:match("^/fhir/?$") or path:match("^/fhir/?%?")) ~= nil
 end
 
--- A Bundle's estimate, cap and summed estimate. Ontoserver hands a batch's
--- entries to a thread pool that all batches share (4 threads on R4) and queues
--- the rest, so a Bundle never runs all its entries at once: the estimate is the
--- largest entry's. The cap is the sum of the entries' caps, so the time the
--- whole batch takes is still charged when it ends. That time is wall time, so
--- a batch whose entries ran in parallel is undercharged by up to the pool size. The summed estimate is for the ceiling
--- check. Each entry's request url is relative, e.g.
+-- A Bundle's cap and summed estimate. Ontoserver hands a batch's entries to a
+-- thread pool that all batches share (4 threads on R4) and queues the rest, so
+-- batches cannot crowd out other requests however many arrive at once. A
+-- Bundle is therefore charged nothing on arrival: an arrival estimate is never
+-- refunded, and many quick, cached batches would pay for time nobody used. The
+-- cap is the sum of the entries' caps, so the time the whole batch takes is
+-- charged when it ends. That time is wall time, so a batch whose entries ran in
+-- parallel is undercharged by up to the pool size. The summed estimate is for
+-- the ceiling check. Each entry's request url is relative, e.g.
 -- "ConceptMap/$translate?code=..."; JSON and XML are both read.
 local function bundle_limits(handle)
   local body = handle:body()
@@ -169,13 +180,13 @@ local function bundle_limits(handle)
   -- request: nothing on arrival, served time up to the ceiling.
   local max_scan = context_number(handle, "maxBundleScanBytes") or FALLBACK_MAX_BUNDLE_SCAN_BYTES
   if body ~= nil and body:length() > max_scan then
-    return 0, context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS, 0
+    return context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS, 0
   end
   local text = body and body:getBytes(0, body:length()) or ""
-  local estimate, cap, total, entries = 0, 0, 0, 0
+  local cap, total, entries = 0, 0, 0
   local function add(url)
     local e, c = limits_for(handle, "/" .. url)
-    estimate, cap, total, entries = math.max(estimate, e), cap + c, total + e, entries + 1
+    cap, total, entries = cap + c, total + e, entries + 1
   end
   for url in text:gmatch('"url"%s*:%s*"([^"]*)"') do
     add(url)
@@ -184,10 +195,11 @@ local function bundle_limits(handle)
     add(url)
   end
   if entries == 0 then
+    local estimate
     estimate, cap = limits_for(handle, "/fhir")
-    return estimate, cap, estimate
+    return cap, estimate
   end
-  return estimate, cap, total
+  return cap, total
 end
 
 function envoy_on_request(handle)
@@ -197,7 +209,8 @@ function envoy_on_request(handle)
   local max_ms = context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS
   if is_bundle_post(handle, path) then
     local total
-    estimate, cap, total = bundle_limits(handle)
+    estimate = 0
+    cap, total = bundle_limits(handle)
     if total > max_ms then
       -- Shadow mode (filter context bundleCeiling = "shadow"): let the batch
       -- through, and record that it would be refused.

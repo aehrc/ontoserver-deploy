@@ -481,7 +481,7 @@ envoygateway:
     shadowMode: true
     budgetsMs:
       ## @param envoygateway.costRateLimit.budgetsMs.perIpMinute  Server time each client IP may use per minute (0 leaves the rule out)
-      perIpMinute: 120000
+      perIpMinute: 180000
       ## @param envoygateway.costRateLimit.budgetsMs.perIpHour    Server time each client IP may use per hour (0 leaves the rule out)
       perIpHour: 1200000
       ## @param envoygateway.costRateLimit.budgetsMs.perToolHour  Server time each User-Agent product (tool) may use per hour, across all its IPs (0 leaves the rule out)
@@ -515,6 +515,8 @@ envoygateway:
     maxBundleScanBytes: 10485760
     ## @param envoygateway.costRateLimit.exemptSources  Client IPs that are never limited (exact addresses, not CIDRs)
     exemptSources: []
+    ## @param envoygateway.costRateLimit.priorityOrigins  Browser app origins (scheme and host, lowercase, such as https://ontoserver.csiro.au) whose users count only against their own per-IP budgets, never the shared ones. Any client can send an Origin header, so list only apps you want to protect.
+    priorityOrigins: []
     ## @param envoygateway.costRateLimit.genericAgents  User-Agent products shared by many unrelated clients (browsers, HTTP libraries), which get no per-tool budget. Each client still has its per-IP budget.
     genericAgents:
       - Mozilla

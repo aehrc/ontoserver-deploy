@@ -1085,6 +1085,14 @@
                 "pattern": "^[0-9A-Fa-f:.]+$"
               }
             },
+            "priorityOrigins": {
+              "type": "array",
+              "description": "Browser app origins counted only against their own per-IP budgets",
+              "items": {
+                "type": "string",
+                "pattern": "^https?://[a-z0-9.-]+(:[0-9]+)?$"
+              }
+            },
             "genericAgents": {
               "type": "array",
               "description": "User-Agent products with no per-tool budget",

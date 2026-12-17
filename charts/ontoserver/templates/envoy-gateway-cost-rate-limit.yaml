@@ -47,6 +47,9 @@ spec:
         {{- with $cost.exemptSources }}
         {{- $_ := set $context "exemptSources" (join "," .) }}
         {{- end }}
+        {{- with $cost.priorityOrigins }}
+        {{- $_ := set $context "priorityOrigins" (join "," .) }}
+        {{- end }}
         {{- with $cost.genericAgents }}
         {{- $_ := set $context "genericAgents" (join "," .) }}
         {{- end }}
