@@ -1001,6 +1001,100 @@
             }
           }
         },
+        "costRateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Cost-based rate limit: charges each client the server time its requests use (milliseconds)",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Requires envoygateway.backendTrafficPolicy.enabled"
+            },
+            "shadowMode": {
+              "type": "boolean",
+              "description": "true: count and report, never refuse"
+            },
+            "budgetsMs": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "perIpMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Per client IP, per minute; 0 leaves the rule out"
+                },
+                "perIpHour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Per client IP, per hour; 0 leaves the rule out"
+                },
+                "perToolHour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Per User-Agent product, per hour; 0 leaves the rule out"
+                },
+                "serverMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "All limited clients, per minute; 0 leaves the rule out"
+                },
+                "serverHour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "All limited clients, per hour; 0 leaves the rule out"
+                }
+              }
+            },
+            "estimateMs": {
+              "type": "object",
+              "description": "Cost charged on arrival, by FHIR operation name (e.g. expand, translate-unscoped)",
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9-]+$"
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "capMs": {
+              "type": "object",
+              "description": "Most one request can cost, by FHIR operation name; default and none are special",
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9-]+$"
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "maxRequestMs": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Most any one request or batch Bundle can cost"
+            },
+            "maxBundleScanBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Bundles bigger than this are not scanned"
+            },
+            "exemptSources": {
+              "type": "array",
+              "description": "Client IPs never limited (exact addresses)",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f:.]+$"
+              }
+            },
+            "genericAgents": {
+              "type": "array",
+              "description": "User-Agent products with no per-tool budget",
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\s/;(,]+$"
+              }
+            }
+          }
+        },
         "securityPolicy": {
           "type": "object",
           "properties": {

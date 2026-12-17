@@ -188,3 +188,58 @@ Recreate
 {{ required "ontoserver.deployment.deploymentStrategy is required" .Values.ontoserver.deployment.deploymentStrategy }}
 {{- end -}}
 {{- end }}
+
+{{/*
+Global rules for the cost-based rate limit (envoygateway.costRateLimit), as a YAML list, or
+nothing when every budget is 0. Every rule counts only requests the Lua script marks
+x-ontoserver-ratelimit: limited. The per-IP rules charge the estimate on arrival and the rest
+("topup") when the response starts, so a client cannot start many costly requests at once. The
+shared rules (per tool, whole server) charge only the served time, so a refused request does not
+drain them and a client retrying after 429 blocks only itself.
+
+The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the
+same client selectors one counter, which would merge the minute and hour budgets.
+*/}}
+{{- define "ontoserver.costRateLimitRules" -}}
+{{- $cost := .Values.envoygateway.costRateLimit -}}
+{{- $b := $cost.budgetsMs -}}
+{{- $limited := dict "headers" (list (dict "name" "x-ontoserver-ratelimit" "type" "Exact" "value" "limited")) -}}
+{{- $ns := "ontoserver.ratelimit" -}}
+{{- $clientCost := dict "request" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "estimate")) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "topup")) -}}
+{{- $servedCost := dict "request" (dict "from" "Number" "number" 0) "response" (dict "from" "Metadata" "metadata" (dict "namespace" $ns "key" "served")) -}}
+{{- $ip := dict "sourceCIDR" (dict "type" "Distinct" "value" "0.0.0.0/0") -}}
+{{- $ipLow := dict "sourceCIDR" (dict "type" "Distinct" "value" "0.0.0.0/1") -}}
+{{- $ipHigh := dict "sourceCIDR" (dict "type" "Distinct" "value" "128.0.0.0/1") -}}
+{{- $tool := dict "headers" (list (dict "name" "x-ontoserver-tool" "type" "Distinct")) -}}
+{{- $specs := list
+  (list $b.perIpMinute "Minute" (list $limited $ip) $clientCost)
+  (list $b.perIpHour "Hour" (list $limited $ipLow) $clientCost)
+  (list $b.perIpHour "Hour" (list $limited $ipHigh) $clientCost)
+  (list $b.perToolHour "Hour" (list $limited $tool) $servedCost)
+  (list $b.serverMinute "Minute" (list $limited) $servedCost)
+  (list $b.serverHour "Hour" (list $limited) $servedCost) -}}
+{{- $rules := list -}}
+{{- range $specs -}}
+{{- $requests := int64 (index . 0) -}}
+{{- if gt $requests 0 -}}
+{{- $rule := dict "clientSelectors" (index . 2) "limit" (dict "requests" $requests "unit" (index . 1)) "cost" (index . 3) -}}
+{{- if $cost.shadowMode -}}
+{{- $_ := set $rule "shadowMode" true -}}
+{{- end -}}
+{{- $rules = append $rules $rule -}}
+{{- end -}}
+{{- end -}}
+{{- if $rules -}}
+{{- toYaml $rules -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Access log fields for the cost-based rate limit, without braces. ratelimit_limit and
+ratelimit_remaining are the first x-ratelimit-* response headers, which the global rules set:
+remaining "0" with a windowed limit ("...;w=60") marks a request the rules refused, or in shadow
+mode would have refused.
+*/}}
+{{- define "ontoserver.costRateLimitLogFields" -}}
+"client_ip":"%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%","ratelimit_class":"%REQ(X-ONTOSERVER-RATELIMIT)%","ratelimit_tool":"%REQ(X-ONTOSERVER-TOOL)%","ratelimit_limit":"%RESP(X-RATELIMIT-LIMIT)%","ratelimit_remaining":"%RESP(X-RATELIMIT-REMAINING)%","cost_estimate_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:estimate)%","cost_served_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:served)%","ratelimit_would_refuse":"%DYNAMIC_METADATA(ontoserver.ratelimit:would_refuse)%"
+{{- end -}}

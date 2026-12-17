@@ -1,0 +1,54 @@
+{{- /*
+The Lua script that works out each request's cost for the cost-based rate limit, and the
+EnvoyExtensionPolicy that runs it on the Ontoserver route. The global rules that count the cost
+are in the BackendTrafficPolicy (envoy-gateway-policies.yaml).
+*/ -}}
+{{- $cost := .Values.envoygateway.costRateLimit }}
+{{- if and .Values.ontoserver.gateway.enabled .Values.envoygateway.backendTrafficPolicy.enabled $cost.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-request-cost
+  labels:
+    {{- include "ontoserver.labels" . | nindent 4 }}
+data:
+  lua: |
+    {{- .Files.Get "files/request-cost.lua" | nindent 4 }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: {{ .Release.Name }}-request-cost
+  labels:
+    {{- include "ontoserver.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}-route
+  lua:
+    - type: ValueRef
+      valueRef:
+        group: ""
+        kind: ConfigMap
+        name: {{ .Release.Name }}-request-cost
+      filterContext:
+        {{- $context := dict
+              "maxRequestMs" (int64 $cost.maxRequestMs)
+              "maxBundleScanBytes" (int64 $cost.maxBundleScanBytes)
+              "bundleCeiling" (ternary "shadow" "enforce" $cost.shadowMode) }}
+        {{- range $op, $ms := $cost.estimateMs }}
+        {{- $_ := set $context (printf "estimateMs.%s" $op) (int64 $ms) }}
+        {{- end }}
+        {{- range $op, $ms := $cost.capMs }}
+        {{- $_ := set $context (printf "capMs.%s" $op) (int64 $ms) }}
+        {{- end }}
+        {{- with $cost.exemptSources }}
+        {{- $_ := set $context "exemptSources" (join "," .) }}
+        {{- end }}
+        {{- with $cost.genericAgents }}
+        {{- $_ := set $context "genericAgents" (join "," .) }}
+        {{- end }}
+        {{- toYaml $context | nindent 8 }}
+{{- end }}

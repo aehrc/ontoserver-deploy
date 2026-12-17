@@ -466,6 +466,76 @@ envoygateway:
     ##     requests: 1
     ##     unit: Minute
     pathRateLimits: []
+  # costRateLimit charges each client the server time its requests use, instead of counting
+  # requests, so one client cannot take Ontoserver's capacity from everyone else. A Lua script
+  # (files/request-cost.lua) works out each request's cost, and global rate-limit rules count it
+  # per client IP, per tool (User-Agent product), and for the whole server. Budgets are in
+  # milliseconds of server time. See the README section "Cost-based rate limiting".
+  # Envoy Gateway must have Lua enabled (config.envoyGateway.extensionApis.enableLua) and a rate
+  # limit backend (config.envoyGateway.rateLimit.backend, Redis or Valkey). Without the backend the
+  # global rules are not applied.
+  costRateLimit:
+    ## @param envoygateway.costRateLimit.enabled  Enable the cost-based rate limit (requires envoygateway.backendTrafficPolicy.enabled)
+    enabled: false
+    ## @param envoygateway.costRateLimit.shadowMode  Count and report, but never refuse: the access log shows which requests would have been refused. Set false to enforce (429 over budget, 413 for a too-costly batch Bundle).
+    shadowMode: true
+    budgetsMs:
+      ## @param envoygateway.costRateLimit.budgetsMs.perIpMinute  Server time each client IP may use per minute (0 leaves the rule out)
+      perIpMinute: 120000
+      ## @param envoygateway.costRateLimit.budgetsMs.perIpHour    Server time each client IP may use per hour (0 leaves the rule out)
+      perIpHour: 1200000
+      ## @param envoygateway.costRateLimit.budgetsMs.perToolHour  Server time each User-Agent product (tool) may use per hour, across all its IPs (0 leaves the rule out)
+      perToolHour: 3600000
+      ## @param envoygateway.costRateLimit.budgetsMs.serverMinute Server time all limited clients together may use per minute (0 leaves the rule out)
+      serverMinute: 1200000
+      ## @param envoygateway.costRateLimit.budgetsMs.serverHour   Server time all limited clients together may use per hour (0 leaves the rule out)
+      serverHour: 18000000
+    ## @param envoygateway.costRateLimit.estimateMs  Cost charged on arrival, per FHIR operation name, so parallel requests count before they finish. Operations not listed are charged 0 on arrival. translate-unscoped is $translate without a ConceptMap id or url.
+    estimateMs:
+      translate-unscoped: 10000
+    ## @param envoygateway.costRateLimit.capMs  Most one request can cost, per FHIR operation name; also its cost if the client gives up first. default applies to operations not listed, none to requests without an operation (reads and searches).
+    capMs:
+      default: 2000
+      none: 20000
+      expand: 5000
+      translate: 7000
+      translate-unscoped: 10000
+    ## @param envoygateway.costRateLimit.maxRequestMs  Most any one request, a batch Bundle included, can cost. A batch Bundle whose entries' estimates add up to more is refused with 413.
+    maxRequestMs: 120000
+    ## @param envoygateway.costRateLimit.maxBundleScanBytes  Bundles bigger than this are treated as uploads: not scanned for costly entries, charged their served time
+    maxBundleScanBytes: 10485760
+    ## @param envoygateway.costRateLimit.exemptSources  Client IPs that are never limited (exact addresses, not CIDRs)
+    exemptSources: []
+    ## @param envoygateway.costRateLimit.genericAgents  User-Agent products shared by many unrelated clients (browsers, HTTP libraries), which get no per-tool budget. Each client still has its per-IP budget.
+    genericAgents:
+      - Mozilla
+      - curl
+      - libcurl
+      - Wget
+      - python-requests
+      - Python-urllib
+      - python-httpx
+      - aiohttp
+      - node
+      - undici
+      - axios
+      - node-fetch
+      - Go-http-client
+      - Java-http-client
+      - Apache-HttpClient
+      - okhttp
+      - ReactorNetty
+      - HAPI-FHIR
+      - fhir-core
+      - firely-sdk-client
+      - GuzzleHttp
+      - Dart
+      - Ruby
+      - PostmanRuntime
+      - insomnia
+      - Microsoft.Data.Mashup
+      - k6
+      - Uptime-Kuma
   securityPolicy:
     ## @param envoygateway.securityPolicy.enabled          Enable Envoy SecurityPolicy (requires ontoserver.gateway.enabled)
     enabled: false
