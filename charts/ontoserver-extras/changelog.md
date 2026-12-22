@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/aehrc/ontoserver-deploy/compare/ontoserver-extras-v0.1.2...ontoserver-extras-v0.2.0) (2026-12-22)
+
+
+### Added
+
+* **ontoserver-extras:** default to Varnish 9.1.1 ([b337340](https://github.com/aehrc/ontoserver-deploy/commit/b337340e3e2ed78bb0621fcda19fd63e042d7678))
+
+
+### Fixed
+
+* **ontoserver-extras:** send Varnish's own span ID to the trace collector ([1427e58](https://github.com/aehrc/ontoserver-deploy/commit/1427e581123a18222dd934c09d8f166fd6a2d555))
+* **ontoserver-extras:** use VCL that Varnish 9 still accepts ([b52db19](https://github.com/aehrc/ontoserver-deploy/commit/b52db1982d7b8cdd3e11cecbd99c4ef64263360c))
+
+
+### Documentation
+
+* **ontoserver-extras:** regenerate README for the new image defaults ([1f7cab2](https://github.com/aehrc/ontoserver-deploy/commit/1f7cab2c62d5a609db68fd7704bdf34d561ca623))
+
 ## [0.1.2](https://github.com/aehrc/ontoserver-deploy/compare/ontoserver-extras-0.1.1...ontoserver-extras-v0.1.2) (2026-08-13)
 
 
