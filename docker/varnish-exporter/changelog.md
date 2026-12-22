@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.1.1-1]
+
+### Changed
+
+- Runtime image based on `varnish:9.1.1`, because Varnish 7.7 has no fix for CVE-2026-34475.
+- Exporter compiled with Go 1.26 instead of Go 1.18, which is out of support.
+
+### Security
+
+- `prometheus/client_golang` raised from v1.11.0 to v1.11.1 (CVE-2022-21698).
+
 ## [7.7-1]
 
 ### Added

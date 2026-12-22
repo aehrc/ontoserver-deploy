@@ -183,7 +183,7 @@ spec:
                 echo "$line" | grep -q "OTEL_SPAN:" || continue
 
                 trace_id=$(  echo "$line" | sed -n 's/.*trace_id=\([0-9a-f]*\).*/\1/p' )
-                span_id=$(   echo "$line" | sed -n 's/.*span_id=\([0-9a-f]*\).*/\1/p' )
+                span_id=$(   echo "$line" | sed -n 's/.* span_id=\([0-9a-f]*\).*/\1/p' )
                 parent_id=$( echo "$line" | sed -n 's/.*parent_span_id=\([0-9a-f]*\).*/\1/p' )
                 operation=$( echo "$line" | sed -n 's/.*operation=\([^ ]*\).*/\1/p' )
                 method=$(    echo "$line" | sed -n 's/.*http.method=\([^ ]*\).*/\1/p' )

@@ -28,7 +28,7 @@ unit: they share a process namespace (shareProcessNamespace: true, needed so the
 varnishlog can see varnishd), so per-container isolation settings would be misleading anyway.
 
 Defaults to unset, so an upgrade of an existing release leaves the pod spec byte-identical.
-Unlike the Ontoserver image, varnish:7.7.1 already runs as a non-root user (uid 1000, varnish)
+Unlike the Ontoserver image, varnish:9.1.1 already runs as a non-root user (uid 1000, varnish)
 out of the box, and /var/lib/varnish is mounted from an emptyDir, which the kubelet creates
 world-writable — so a hardened context is a smaller step here.
 */}}
@@ -87,7 +87,7 @@ sub vcl_recv {
     }
     {{- end }}
     {{- if .Values.varnish.opentelemetry.enabled }}
-    set req.http.X-Start-Time-Sec = std.time2real(now, 0.0);
+    set req.http.X-Start-Time-Sec = std.real(time=now);
 
     set req.http.X-Start-Sec = regsub(req.http.X-Start-Time-Sec, "^([0-9]+)\..*", "\1");
     set req.http.X-Start-Frac = regsub(req.http.X-Start-Time-Sec, "^[0-9]+\.([0-9]*).*", "\1");
@@ -279,7 +279,7 @@ sub vcl_deliver {
 
     {{- if .Values.varnish.opentelemetry.enabled }}
     if (req.http.X-Trace-Id && req.http.X-Start-Time-Micros) {
-        set req.http.X-End-Time-Sec = std.time2real(now, 0.0);
+        set req.http.X-End-Time-Sec = std.real(time=now);
         set req.http.X-End-Sec = regsub(req.http.X-End-Time-Sec, "^([0-9]+)\..*", "\1");
         set req.http.X-End-Frac = regsub(req.http.X-End-Time-Sec, "^[0-9]+\.([0-9]*).*", "\1");
 
@@ -328,7 +328,7 @@ sub vcl_backend_error {
     set beresp.ttl = 0s;
 
     set beresp.http.Content-Type = "text/html; charset=utf-8";
-    synthetic({"<!DOCTYPE html>
+    set beresp.body = {"<!DOCTYPE html>
       <html lang='en'>
       <head>
       <meta charset='UTF-8'>
@@ -357,7 +357,7 @@ sub vcl_backend_error {
       </div>
       <div class='footer'>Powered by CSIRO Ontoserver</div>
       </body>
-      </html>"});
+      </html>"};
     return (deliver);
 }
 {{- end }}

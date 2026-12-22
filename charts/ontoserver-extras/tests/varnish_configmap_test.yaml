@@ -155,3 +155,15 @@ tests:
           path: data["default.vcl"]
           pattern: '/fhir/\\\$closure'
 
+
+  # Varnish 9 removed std.time2real() and Varnish 9.1 removed synthetic(). Either one stops the VCL
+  # compiling, so varnishd exits at startup.
+  - it: avoids VCL functions that Varnish 9 removed
+    set:
+      varnish.enabled: true
+      varnish.opentelemetry.enabled: true
+      varnish.opentelemetry.collectorEndpoint: "http://collector/api/v2/spans"
+    asserts:
+      - notMatchRegex:
+          path: data["default.vcl"]
+          pattern: 'std\.time2real|synthetic\('
