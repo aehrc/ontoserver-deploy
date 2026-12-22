@@ -3,7 +3,7 @@ name: ontoserver-extras
 description: Optional infrastructure components for Ontoserver (Varnish cache,
   OpenTelemetry Collector)
 type: application
-version: 0.1.2
+version: 0.2.0
 appVersion: "ctsa-6"
 home: https://ontoserver.csiro.au
 icon: https://raw.githubusercontent.com/aehrc/ontoserver-deploy/master/icons/ontoserver-extras.png
@@ -24,5 +24,15 @@ annotations:
   # Describes the version in `version:` above — the last released version. Release Please bumps
   # `version:` but does NOT touch this list; update it in the release PR before merging.
   artifacthub.io/changes: |
+    - kind: security
+      description: Varnish 9.1.1 replaces 7.7.1, which has no fixed release for CVE-2026-34475 (cache poisoning or authentication bypass)
+    - kind: changed
+      description: varnish.image now defaults to varnish:9.1.1 and varnish.exporterImage to ghcr.io/aehrc/varnish-exporter:9.1.1-1. If you override one, override the other to a matching version
+    - kind: changed
+      description: varnish.traceForwarderImage now defaults to curlimages/curl:8.24.0
+    - kind: changed
+      description: The Varnish configuration text changed, so upgrading restarts the Varnish pods once and empties the cache
     - kind: fixed
-      description: README.md is now included in the packaged chart, so it renders on Artifact Hub
+      description: The Varnish configuration no longer uses functions that Varnish 9 removed, and still works on Varnish 7.7.1
+    - kind: fixed
+      description: The trace forwarder sends Varnish's own span ID instead of its parent's

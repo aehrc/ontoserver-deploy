@@ -375,7 +375,7 @@ generated GitHub Release notes carry that information.
 | Chart | Latest release | Notes |
 |---|---|---|
 | `ontoserver` | **0.7.0** | 0.7.0 added `envoygateway.clientTrafficPolicy.tls.postQuantum` and `tls.ecdhCurves` for post-quantum TLS key exchange (needs Envoy Gateway v1.3 or later). 0.6.0 added `envoygateway.backendTrafficPolicy.ipRateLimits` and `pathRateLimits`, and accepts a datasource username from a Secret. Scaled read-write is not supported: 0.5.1 removed `deployment.allowScaledReadWrite`, 0.5.2 stops the config passthroughs re-enabling writes. 0.5.0 added `deployment.podManagementPolicy` and the OTel metrics/logs exporter values, and restored the empty `serverPort` default |
-| `ontoserver-extras` | **0.1.2** | |
+| `ontoserver-extras` | **0.2.0** | 0.2.0 moved the default Varnish from 7.7.1 to 9.1.1 for CVE-2026-34475, with a matching exporter image, and fixed the span ID the trace forwarder sends |
 | `ontoserver-indexer` | **0.2.1** | |
 
 The 0.4.1 / 0.1.2 / 0.2.1 round fixed a `.helmignore` that excluded `README.md` from the packaged
