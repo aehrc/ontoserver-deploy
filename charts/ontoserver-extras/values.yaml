@@ -60,11 +60,11 @@ varnish:
     ## @param varnish.metrics.scrapeTimeout                      Prometheus scrape timeout (must be less than interval)
     scrapeTimeout: 55s
   ## @param varnish.image                                       Varnish container image
-  image: varnish:7.7.1
+  image: varnish:9.1.1
   ## @param varnish.exporterImage                               Prometheus exporter image
-  exporterImage: ghcr.io/aehrc/varnish-exporter:7.7-1
+  exporterImage: ghcr.io/aehrc/varnish-exporter:9.1.1-1
   ## @param varnish.traceForwarderImage                        Trace forwarder container image (must have curl and sh)
-  traceForwarderImage: curlimages/curl:8.14.1
+  traceForwarderImage: curlimages/curl:8.24.0
   resources:
     varnish:
       requests:

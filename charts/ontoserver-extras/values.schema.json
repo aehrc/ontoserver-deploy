@@ -122,17 +122,17 @@
         },
         "image": {
           "type": "string",
-          "default": "varnish:7.7.1",
+          "default": "varnish:9.1.1",
           "description": "Varnish container image"
         },
         "exporterImage": {
           "type": "string",
-          "default": "ghcr.io/aehrc/varnish-exporter:7.7-1",
+          "default": "ghcr.io/aehrc/varnish-exporter:9.1.1-1",
           "description": "Varnish Prometheus exporter container image"
         },
         "traceForwarderImage": {
           "type": "string",
-          "default": "curlimages/curl:8.14.1",
+          "default": "curlimages/curl:8.24.0",
           "description": "Trace forwarder container image. Must include curl and sh. Only used when varnish.opentelemetry.enabled is true."
         },
         "resources": {
