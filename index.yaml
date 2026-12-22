@@ -307,6 +307,46 @@ entries:
   - annotations:
       artifacthub.io/category: integration-delivery
       artifacthub.io/changes: |
+        - kind: security
+          description: Varnish 9.1.1 replaces 7.7.1, which has no fixed release for CVE-2026-34475 (cache poisoning or authentication bypass)
+        - kind: changed
+          description: varnish.image now defaults to varnish:9.1.1 and varnish.exporterImage to ghcr.io/aehrc/varnish-exporter:9.1.1-1. If you override one, override the other to a matching version
+        - kind: changed
+          description: varnish.traceForwarderImage now defaults to curlimages/curl:8.24.0
+        - kind: changed
+          description: The Varnish configuration text changed, so upgrading restarts the Varnish pods once and empties the cache
+        - kind: fixed
+          description: The Varnish configuration no longer uses functions that Varnish 9 removed, and still works on Varnish 7.7.1
+        - kind: fixed
+          description: The trace forwarder sends Varnish's own span ID instead of its parent's
+      artifacthub.io/license: Apache-2.0
+    apiVersion: v2
+    appVersion: ctsa-6
+    created: "2026-12-22T01:02:52.672605038Z"
+    description: Optional infrastructure components for Ontoserver (Varnish cache,
+      OpenTelemetry Collector)
+    digest: f84d7103ae4275c717bcce3b946b06d73aaf91893abdc0db692dc324607594a6
+    home: https://ontoserver.csiro.au
+    icon: https://raw.githubusercontent.com/aehrc/ontoserver-deploy/master/icons/ontoserver-extras.png
+    keywords:
+    - fhir
+    - terminology
+    - ontoserver
+    - varnish
+    - opentelemetry
+    maintainers:
+    - email: ontoserver-support@csiro.au
+      name: CSIRO
+    name: ontoserver-extras
+    sources:
+    - https://github.com/aehrc/ontoserver-deploy
+    type: application
+    urls:
+    - https://github.com/aehrc/ontoserver-deploy/releases/download/ontoserver-extras-v0.2.0/ontoserver-extras-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/changes: |
         - kind: fixed
           description: README.md is now included in the packaged chart, so it renders on Artifact Hub
       artifacthub.io/license: Apache-2.0
@@ -501,4 +541,4 @@ entries:
     urls:
     - https://github.com/aehrc/ontoserver-deploy/releases/download/ontoserver-indexer-0.1.0/ontoserver-indexer-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-06T13:34:08.354166202Z"
+generated: "2026-12-22T01:02:52.671636026Z"
