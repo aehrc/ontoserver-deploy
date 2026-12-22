@@ -195,6 +195,18 @@ tests:
           path: spec.template.spec.containers[2].args[0]
           pattern: '\$\{span_id:0:16\}'
 
+  # The log line also holds parent_span_id=, and a greedy match without the leading space picks that
+  # one up, so every Varnish span was sent with its parent's ID.
+  - it: does not read the span ID from parent_span_id in trace-forwarder
+    set:
+      varnish.enabled: true
+      varnish.opentelemetry.enabled: true
+      varnish.opentelemetry.collectorEndpoint: "http://zipkin:9411/api/v2/spans"
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[2].args[0]
+          pattern: '\.\*span_id='
+
   # varnishd parses the VCL once at startup and never re-reads the mounted ConfigMap, so without
   # this annotation a `helm upgrade` that changes only a cache setting leaves the pod template
   # byte-identical, no rollout happens, and Varnish serves the old VCL indefinitely.
