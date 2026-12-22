@@ -193,6 +193,18 @@ tests:
           path: spec.template.metadata.labels["app.kubernetes.io/name"]
           value: ontoserver
 
+  # Kubernetes replaces the pods whenever the pod template changes. A chart version label there
+  # restarted Ontoserver on every chart upgrade, even when nothing about the pod changed.
+  - it: keeps the chart version off the pod template, so a chart upgrade alone does not restart Ontoserver
+    chart:
+      version: 99.0.0
+    asserts:
+      - notExists:
+          path: spec.template.metadata.labels["helm.sh/chart"]
+      - equal:
+          path: metadata.labels["helm.sh/chart"]
+          value: ontoserver-99.0.0
+
   - it: still honours user-supplied deployment labels and podLabels
     set:
       ontoserver.deployment.labels:

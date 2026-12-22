@@ -17,6 +17,24 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- end }}
 
 {{/*
+Labels for the Ontoserver pod template: the common labels without helm.sh/chart.
+
+The pod template is what Kubernetes hashes to decide whether to replace the pods. Carrying
+helm.sh/chart: ontoserver-<version> there meant every chart version bump restarted Ontoserver,
+even when nothing about the pod changed. With one replica and the Recreate strategy, that is an
+outage while the new pod starts, and the Lucene index is re-opened on every start. The
+workload objects themselves keep helm.sh/chart, so tooling can still tell which chart version
+deployed them.
+*/}}
+{{- define "ontoserver.podLabels" -}}
+app.kubernetes.io/name: {{ .Chart.Name }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/part-of: ontoserver
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+
+{{/*
 Selector labels — the immutable identity of the Ontoserver pods.
 
 This value is baked into the .spec.selector of existing Deployments and StatefulSets, so it

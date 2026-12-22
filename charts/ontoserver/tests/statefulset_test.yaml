@@ -133,6 +133,18 @@ tests:
       - isNull:
           path: spec.volumeClaimTemplates[0].metadata.labels
 
+  - it: keeps the chart version off the StatefulSet pod template, so a chart upgrade alone does not restart Ontoserver
+    set:
+      ontoserver.deployment.kind: StatefulSet
+    chart:
+      version: 99.0.0
+    asserts:
+      - notExists:
+          path: spec.template.metadata.labels["helm.sh/chart"]
+      - equal:
+          path: metadata.labels["helm.sh/chart"]
+          value: ontoserver-99.0.0
+
   - it: carries both selector and standard labels on the StatefulSet pod template
     set:
       ontoserver.deployment.kind: StatefulSet
