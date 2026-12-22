@@ -220,7 +220,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: 554536abf5022be2c28fd4f1f0600f2d439e09c8c4e9dda9bd11de1345095c83
+          value: 0060b7fd5d4d2f6aff16b9da9f71f26a6771edb4d9cba93dd5792b7e3efc402e
 
   - it: derives the checksum from the VCL content (time200=3600s)
     set:
@@ -229,7 +229,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: b3e12b05b7ba79a03e4d41b9d320ade20a0708fa732224f7fbc564be972b031f
+          value: 6cdafbdca60b28a2278769dbbf579eb846eba1a36ddbe04f72ab10083d6a2ccd
 
   # Deliberate: the checksum covers the VCL text only, so releasing a new chart version does not
   # restart Varnish and throw away a warm cache. Same expected hash as the time200=60s test.
@@ -242,4 +242,4 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: 554536abf5022be2c28fd4f1f0600f2d439e09c8c4e9dda9bd11de1345095c83
+          value: 0060b7fd5d4d2f6aff16b9da9f71f26a6771edb4d9cba93dd5792b7e3efc402e

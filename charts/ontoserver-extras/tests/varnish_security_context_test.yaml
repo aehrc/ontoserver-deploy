@@ -26,7 +26,7 @@ tests:
       - equal:
           path: spec.template.spec.securityContext.runAsNonRoot
           value: true
-      # 1000 is the uid varnish:7.7.1 already runs as by default, so this is a no-op at runtime
+      # 1000 is the uid varnish:9.1.1 already runs as by default, so this is a no-op at runtime
       # and only makes the guarantee explicit to the cluster's admission policy.
       - equal:
           path: spec.template.spec.securityContext.runAsUser
@@ -123,4 +123,4 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: 554536abf5022be2c28fd4f1f0600f2d439e09c8c4e9dda9bd11de1345095c83
+          value: 0060b7fd5d4d2f6aff16b9da9f71f26a6771edb4d9cba93dd5792b7e3efc402e
