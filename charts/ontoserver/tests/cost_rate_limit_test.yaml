@@ -69,7 +69,7 @@ tests:
                   key: topup
             shadowMode: true
 
-  # Users of a priority origin (Shrimp) keep their per-IP budgets when other clients have used
+  # Users of a priority origin keep their per-IP budgets when other clients have used
   # up the shared ones: the per-IP rules count them, the per-tool and whole-server rules do not.
   - it: counts priority requests against per-IP budgets only
     set:
@@ -116,7 +116,7 @@ tests:
             unit: Hour
 
   # The arrival estimate is never refunded, so over an hour it would add up to far more than the
-  # time a client really used (a Shrimp user on R4: 16,925 s charged for 601 s served).
+  # time a client really used.
   - it: charges the per-IP hour rules only the served time
     set:
       envoygateway.costRateLimit.enabled: true
@@ -240,7 +240,7 @@ tests:
       envoygateway.costRateLimit.enabled: true
       envoygateway.costRateLimit.exemptSources: [192.0.2.10, 192.0.2.11]
       envoygateway.costRateLimit.genericAgents: [curl, Mozilla]
-      envoygateway.costRateLimit.priorityOrigins: [https://ontoserver.csiro.au, https://example.org]
+      envoygateway.costRateLimit.priorityOrigins: [https://app.example.org, https://example.org]
       envoygateway.costRateLimit.capMs.lookup: 1500
       envoygateway.costRateLimit.maxRequestMs: 90000
       envoygateway.costRateLimit.maxBundleScanBytes: 5000000
@@ -270,7 +270,7 @@ tests:
           value: curl,Mozilla
       - equal:
           path: spec.lua[0].filterContext.priorityOrigins
-          value: https://ontoserver.csiro.au,https://example.org
+          value: https://app.example.org,https://example.org
       - equal:
           path: spec.lua[0].filterContext.bundleCeiling
           value: shadow
@@ -381,7 +381,7 @@ tests:
   # The script compares the Origin header lowercased and without a trailing slash.
   - it: rejects a priority origin the script could never match
     set:
-      envoygateway.costRateLimit.priorityOrigins: [https://Ontoserver.csiro.au/shrimp/]
+      envoygateway.costRateLimit.priorityOrigins: [https://App.example.org/app/]
     template: templates/validate-values.yaml
     asserts:
       - failedTemplate:

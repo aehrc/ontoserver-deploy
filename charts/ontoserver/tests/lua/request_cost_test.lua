@@ -19,7 +19,7 @@ local DEFAULTS = {
   maxBundleScanBytes = 10485760,
   bundleCeiling = "enforce",
   exemptSources = "192.0.2.10,192.0.2.11",
-  priorityOrigins = "https://ontoserver.csiro.au",
+  priorityOrigins = "https://app.example.org",
   genericAgents = "curl,Mozilla,python-requests",
 }
 
@@ -132,15 +132,15 @@ r = request { path = "/fhir/metadata", ip = "192.0.2.11" }
 check("exempt source", r.class, "exempt")
 r = request { path = "/fhir/metadata", headers = { ["x-ontoserver-ratelimit"] = "exempt" } }
 check("a client cannot exempt itself", r.class, "limited")
--- Browser apps on a listed origin (Shrimp) get their own class, which the
+-- Browser apps on a listed origin get their own class, which the
 -- shared rules do not count.
-r = request { path = "/fhir/metadata", headers = { origin = "https://ontoserver.csiro.au" } }
+r = request { path = "/fhir/metadata", headers = { origin = "https://app.example.org" } }
 check("listed origin is priority", r.class, "priority")
-r = request { path = "/fhir/metadata", headers = { origin = "https://Ontoserver.CSIRO.au/" } }
+r = request { path = "/fhir/metadata", headers = { origin = "https://App.EXAMPLE.org/" } }
 check("origin match ignores case and a trailing slash", r.class, "priority")
-r = request { path = "/fhir/metadata", headers = { origin = "https://ontoserver.csiro.au.evil.example" } }
+r = request { path = "/fhir/metadata", headers = { origin = "https://app.example.org.evil.example" } }
 check("an origin that only starts like a listed one is limited", r.class, "limited")
-r = request { path = "/fhir/metadata", ip = "192.0.2.10", headers = { origin = "https://ontoserver.csiro.au" } }
+r = request { path = "/fhir/metadata", ip = "192.0.2.10", headers = { origin = "https://app.example.org" } }
 check("an exempt source stays exempt with a listed origin", r.class, "exempt")
 r = request { path = "/fhir/metadata", agent = "gph-snomed-lookup/0.4.5 (+https://example.org)" }
 check("tool is the product name without its version", r.tool, "gph-snomed-lookup")

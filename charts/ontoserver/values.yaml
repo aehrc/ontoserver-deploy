@@ -494,7 +494,7 @@ envoygateway:
     # lookup, translate ...), so parallel requests count before they finish. Operations not listed
     # are charged 0 on arrival. Add keys for other operations as needed.
     estimateMs:
-      ## @param envoygateway.costRateLimit.estimateMs.translate-unscoped  Charged on arrival for $translate without a ConceptMap id or url parameter, which searches every ConceptMap
+      ## @param envoygateway.costRateLimit.estimateMs.translate-unscoped  Charged on arrival for $translate without a ConceptMap id or url parameter
       translate-unscoped: 10000
     # capMs: most one request can cost, keyed by FHIR operation name; also its cost if the client
     # gives up first, because Ontoserver keeps working. Add keys for other operations as needed.
@@ -515,7 +515,7 @@ envoygateway:
     maxBundleScanBytes: 10485760
     ## @param envoygateway.costRateLimit.exemptSources  Client IPs that are never limited (exact addresses, not CIDRs)
     exemptSources: []
-    ## @param envoygateway.costRateLimit.priorityOrigins  Browser app origins (scheme and host, lowercase, such as https://ontoserver.csiro.au) whose users count only against their own per-IP budgets, never the shared ones. Any client can send an Origin header, so list only apps you want to protect.
+    ## @param envoygateway.costRateLimit.priorityOrigins  Browser app origins (scheme and host, lowercase, such as https://app.example.org) whose users count only against their own per-IP budgets, never the shared ones. The header is not proof of identity, so list only apps you want to protect.
     priorityOrigins: []
     ## @param envoygateway.costRateLimit.genericAgents  User-Agent products shared by many unrelated clients (browsers, HTTP libraries), which get no per-tool budget. Each client still has its per-IP budget.
     genericAgents:

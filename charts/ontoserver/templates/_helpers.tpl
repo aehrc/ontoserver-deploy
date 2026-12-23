@@ -200,7 +200,7 @@ whole estimate; that is right for a burst, but would wrongly add up over an hour
 refused request does not drain the shared rules, so a client retrying after 429 blocks only itself.
 
 The per-IP rules count "limited" and "priority" requests; the shared rules count only "limited".
-So users of a browser app in priorityOrigins (Shrimp) keep their own per-IP budgets when other
+So users of a browser app in priorityOrigins keep their own per-IP budgets when other
 clients have used up the per-tool or whole-server budgets.
 
 The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the

@@ -8,9 +8,8 @@
 -- 2. When the stream ends, the rest (metadata key "topup"): the time to the
 --    first response byte (streaming a large body is not counted), capped, minus
 --    the estimate. If the client gave up before the response, the cap stands in
---    for the time: a client that gives up leaves Ontoserver still working (on
---    2026-12-16 abandoned $translate calls ran for 30 to 80 s), and Lua has no
---    hook for a reset stream.
+--    for the time: a client that gives up can leave Ontoserver still working,
+--    and Lua has no hook for a reset stream.
 --
 -- The cap keeps an overloaded server from charging innocent clients for its own
 -- slowness: in load tests without it, normal clients' 60 s timeouts were
@@ -51,7 +50,7 @@
 --   x-ontoserver-ratelimit  "exempt" for a source IP in exemptSources
 --                           (comma-separated); "priority" for a browser app
 --                           whose Origin is in priorityOrigins (comma-separated,
---                           such as https://ontoserver.csiro.au for Shrimp);
+--                           such as https://app.example.org);
 --                           otherwise "limited". Priority requests count only
 --                           against their own per-IP budgets, never the shared
 --                           ones, so other clients cannot use up their room.
@@ -163,14 +162,12 @@ local function is_bundle_post(handle, path)
 end
 
 -- A Bundle's cap and summed estimate. Ontoserver hands a batch's entries to a
--- thread pool that all batches share (4 threads on R4) and queues the rest, so
+-- thread pool that all batches share and queues the rest, so
 -- batches cannot crowd out other requests however many arrive at once. A
 -- Bundle is therefore charged nothing on arrival: an arrival estimate is never
 -- refunded, and many quick, cached batches would pay for time nobody used. The
 -- cap is the sum of the entries' caps, so the time the whole batch takes is
--- charged when it ends. That time is wall time, so a batch whose entries ran in
--- parallel is undercharged by up to the pool size. The summed estimate is for
--- the ceiling check. Each entry's request url is relative, e.g.
+-- charged when it ends. The summed estimate is for the ceiling check. Each entry's request url is relative, e.g.
 -- "ConceptMap/$translate?code=..."; JSON and XML are both read.
 local function bundle_limits(handle)
   local body = handle:body()
