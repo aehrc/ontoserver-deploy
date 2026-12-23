@@ -1,0 +1,388 @@
+suite: cost-based rate limit (envoygateway.costRateLimit)
+templates:
+  - templates/envoy-gateway-policies.yaml
+  - templates/envoy-gateway-cost-rate-limit.yaml
+  - templates/envoy-gateway-class.yaml
+  - templates/validate-values.yaml
+set:
+  ontoserver.gateway.enabled: true
+  ontoserver.tls.enabled: true
+  envoygateway.backendTrafficPolicy.enabled: true
+tests:
+  - it: leaves the policy local-only and adds nothing when disabled
+    asserts:
+      - equal:
+          path: spec.rateLimit.type
+          value: Local
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector:
+          path: kind
+          value: BackendTrafficPolicy
+      - notExists:
+          path: spec.rateLimit.global
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector:
+          path: kind
+          value: BackendTrafficPolicy
+      - hasDocuments:
+          count: 0
+        template: templates/envoy-gateway-cost-rate-limit.yaml
+
+  - it: renders the per-IP minute rule charging the estimate on arrival and the rest on response
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      # Envoy Gateway refuses type: Local next to global rules.
+      - notExists:
+          path: spec.rateLimit.type
+      - lengthEqual:
+          path: spec.rateLimit.global.rules
+          count: 6
+      - equal:
+          path: spec.rateLimit.global.rules[0]
+          value:
+            clientSelectors:
+              - headers:
+                  - name: x-ontoserver-ratelimit
+                    type: RegularExpression
+                    value: ^(limited|priority)$
+              - sourceCIDR:
+                  type: Distinct
+                  value: 0.0.0.0/0
+            limit:
+              requests: 180000
+              unit: Minute
+            cost:
+              request:
+                from: Metadata
+                metadata:
+                  namespace: ontoserver.ratelimit
+                  key: estimate
+              response:
+                from: Metadata
+                metadata:
+                  namespace: ontoserver.ratelimit
+                  key: topup
+            shadowMode: true
+
+  # Users of a priority origin keep their per-IP budgets when other clients have used
+  # up the shared ones: the per-IP rules count them, the per-tool and whole-server rules do not.
+  - it: counts priority requests against per-IP budgets only
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - matchRegex:
+          path: spec.rateLimit.global.rules[1].clientSelectors[0].headers[0].value
+          pattern: priority
+      - matchRegex:
+          path: spec.rateLimit.global.rules[2].clientSelectors[0].headers[0].value
+          pattern: priority
+      - equal:
+          path: spec.rateLimit.global.rules[3].clientSelectors[0].headers[0]
+          value: {name: x-ontoserver-ratelimit, type: Exact, value: limited}
+      - equal:
+          path: spec.rateLimit.global.rules[4].clientSelectors
+          value: [{headers: [{name: x-ontoserver-ratelimit, type: Exact, value: limited}]}]
+      - equal:
+          path: spec.rateLimit.global.rules[5].clientSelectors
+          value: [{headers: [{name: x-ontoserver-ratelimit, type: Exact, value: limited}]}]
+
+  - it: splits the per-IP hour rule over two CIDR halves so it gets its own counter
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - equal:
+          path: spec.rateLimit.global.rules[1].clientSelectors[1].sourceCIDR.value
+          value: 0.0.0.0/1
+      - equal:
+          path: spec.rateLimit.global.rules[2].clientSelectors[1].sourceCIDR.value
+          value: 128.0.0.0/1
+      - equal:
+          path: spec.rateLimit.global.rules[2].limit
+          value:
+            requests: 1200000
+            unit: Hour
+
+  # The arrival estimate is never refunded, so over an hour it would add up to far more than the
+  # time a client really used.
+  - it: charges the per-IP hour rules only the served time
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - equal:
+          path: spec.rateLimit.global.rules[1].cost
+          value:
+            request:
+              from: Number
+              number: 0
+            response:
+              from: Metadata
+              metadata:
+                namespace: ontoserver.ratelimit
+                key: served
+      - equal:
+          path: spec.rateLimit.global.rules[2].cost.response.metadata.key
+          value: served
+
+  - it: charges the shared rules only served time, so refused requests do not drain them
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - equal:
+          path: spec.rateLimit.global.rules[3].clientSelectors[1]
+          value:
+            headers:
+              - name: x-ontoserver-tool
+                type: Distinct
+      - equal:
+          path: spec.rateLimit.global.rules[3].cost
+          value:
+            request:
+              from: Number
+              number: 0
+            response:
+              from: Metadata
+              metadata:
+                namespace: ontoserver.ratelimit
+                key: served
+      - lengthEqual:
+          path: spec.rateLimit.global.rules[5].clientSelectors
+          count: 1
+      - equal:
+          path: spec.rateLimit.global.rules[5].limit
+          value:
+            requests: 18000000
+            unit: Hour
+
+  - it: enforces when shadowMode is false
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.shadowMode: false
+    asserts:
+      - notExists:
+          path: spec.rateLimit.global.rules[0].shadowMode
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector:
+          path: kind
+          value: BackendTrafficPolicy
+      - notExists:
+          path: spec.rateLimit.global.rules[5].shadowMode
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector:
+          path: kind
+          value: BackendTrafficPolicy
+      - equal:
+          path: spec.lua[0].filterContext.bundleCeiling
+          value: enforce
+        template: templates/envoy-gateway-cost-rate-limit.yaml
+        documentSelector:
+          path: kind
+          value: EnvoyExtensionPolicy
+
+  - it: leaves out the rules whose budget is 0
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.budgetsMs.perIpHour: 0
+      envoygateway.costRateLimit.budgetsMs.perToolHour: 0
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.rateLimit.global.rules
+          count: 3
+      - equal:
+          path: spec.rateLimit.global.rules[1].limit
+          value:
+            requests: 1200000
+            unit: Minute
+
+  - it: renders no global block when every budget is 0
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.budgetsMs:
+        perIpMinute: 0
+        perIpHour: 0
+        perToolHour: 0
+        serverMinute: 0
+        serverHour: 0
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - notExists:
+          path: spec.rateLimit.global
+
+  - it: runs the script on the release's route with its settings from values
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.exemptSources: [192.0.2.10, 192.0.2.11]
+      envoygateway.costRateLimit.genericAgents: [curl, Mozilla]
+      envoygateway.costRateLimit.priorityOrigins: [https://app.example.org, https://example.org]
+      envoygateway.costRateLimit.capMs.lookup: 1500
+      envoygateway.costRateLimit.maxRequestMs: 90000
+      envoygateway.costRateLimit.maxBundleScanBytes: 5000000
+    template: templates/envoy-gateway-cost-rate-limit.yaml
+    documentSelector:
+      path: kind
+      value: EnvoyExtensionPolicy
+    asserts:
+      - equal:
+          path: spec.targetRefs[0].name
+          value: RELEASE-NAME-route
+      - equal:
+          path: spec.lua[0].valueRef.name
+          value: RELEASE-NAME-request-cost
+      # The script reads "capMs.<operation>" keys and comma-separated lists.
+      - equal:
+          path: spec.lua[0].filterContext["capMs.lookup"]
+          value: 1500
+      - equal:
+          path: spec.lua[0].filterContext["estimateMs.translate-unscoped"]
+          value: 10000
+      - equal:
+          path: spec.lua[0].filterContext.exemptSources
+          value: 192.0.2.10,192.0.2.11
+      - equal:
+          path: spec.lua[0].filterContext.genericAgents
+          value: curl,Mozilla
+      - equal:
+          path: spec.lua[0].filterContext.priorityOrigins
+          value: https://app.example.org,https://example.org
+      - equal:
+          path: spec.lua[0].filterContext.bundleCeiling
+          value: shadow
+      # Without these keys the script quietly uses its own built-in limits.
+      - equal:
+          path: spec.lua[0].filterContext.maxRequestMs
+          value: 90000
+      - equal:
+          path: spec.lua[0].filterContext.maxBundleScanBytes
+          value: 5000000
+
+  - it: omits exemptSources, priorityOrigins and genericAgents when their lists are empty
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.genericAgents: []
+    template: templates/envoy-gateway-cost-rate-limit.yaml
+    documentSelector:
+      path: kind
+      value: EnvoyExtensionPolicy
+    asserts:
+      - notExists:
+          path: spec.lua[0].filterContext.exemptSources
+      - notExists:
+          path: spec.lua[0].filterContext.genericAgents
+      - notExists:
+          path: spec.lua[0].filterContext.priorityOrigins
+
+  - it: ships the request-cost script in the ConfigMap the policy names
+    set:
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-cost-rate-limit.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-request-cost
+      - matchRegex:
+          path: data.lua
+          pattern: "function envoy_on_request\\(handle\\)"
+      - matchRegex:
+          path: data.lua
+          pattern: "function envoy_on_response\\(handle\\)"
+
+  - it: adds the rate-limit fields to the chart's access log when enabled
+    set:
+      envoygateway.createGatewayClass: true
+      envoygateway.costRateLimit.enabled: true
+    template: templates/envoy-gateway-class.yaml
+    documentSelector:
+      path: kind
+      value: EnvoyProxy
+    asserts:
+      - matchRegex:
+          path: spec.telemetry.accessLog.settings[0].format.text
+          pattern: '"ratelimit_remaining":"%RESP\(X-RATELIMIT-REMAINING\)%"'
+      # Still one JSON object: the fields go inside the closing brace, after a comma.
+      - matchRegex:
+          path: spec.telemetry.accessLog.settings[0].format.text
+          pattern: '^\{[^{}]*%","client_ip":"[^{}]*"ratelimit_would_refuse":"%DYNAMIC_METADATA\(ontoserver.ratelimit:would_refuse\)%"\}$'
+
+  - it: leaves the access log unchanged when disabled
+    set:
+      envoygateway.createGatewayClass: true
+    template: templates/envoy-gateway-class.yaml
+    documentSelector:
+      path: kind
+      value: EnvoyProxy
+    asserts:
+      - notMatchRegex:
+          path: spec.telemetry.accessLog.settings[0].format.text
+          pattern: ratelimit
+
+  - it: fails when enabled without the BackendTrafficPolicy
+    set:
+      envoygateway.backendTrafficPolicy.enabled: false
+      envoygateway.costRateLimit.enabled: true
+    template: templates/validate-values.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "envoygateway.costRateLimit.enabled requires ontoserver.gateway.enabled and envoygateway.backendTrafficPolicy.enabled"
+
+  - it: rejects a misspelt budget name
+    set:
+      envoygateway.costRateLimit.budgetsMs.perIPMinute: 1000
+    template: templates/validate-values.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "Additional property perIPMinute is not allowed"
+
+  - it: rejects a negative cap
+    set:
+      envoygateway.costRateLimit.capMs.expand: -1
+    template: templates/validate-values.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "capMs.expand: Must be greater than or equal to 0"
+
+  - it: rejects a generic agent written with its version, which would never match
+    set:
+      envoygateway.costRateLimit.genericAgents: [curl/8.5.0]
+    template: templates/validate-values.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "genericAgents.0: Does not match pattern"
+
+  # The script compares the Origin header lowercased and without a trailing slash.
+  - it: rejects a priority origin the script could never match
+    set:
+      envoygateway.costRateLimit.priorityOrigins: [https://App.example.org/app/]
+    template: templates/validate-values.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "priorityOrigins.0: Does not match pattern"
