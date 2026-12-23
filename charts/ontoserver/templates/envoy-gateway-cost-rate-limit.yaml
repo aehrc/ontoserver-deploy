@@ -1,7 +1,8 @@
 {{- /*
 The Lua script that works out each request's cost for the cost-based rate limit, and the
 EnvoyExtensionPolicy that runs it on the Ontoserver route. The global rules that count the cost
-are in the BackendTrafficPolicy (envoy-gateway-policies.yaml).
+are in the BackendTrafficPolicy (envoy-gateway-policies.yaml). With the strain switch on, an
+EnvoyPatchPolicy also gives Envoy a cluster for Prometheus, which the script asks.
 */ -}}
 {{- $cost := .Values.envoygateway.costRateLimit }}
 {{- if and .Values.ontoserver.gateway.enabled .Values.envoygateway.backendTrafficPolicy.enabled $cost.enabled }}
@@ -53,5 +54,56 @@ spec:
         {{- with $cost.genericAgents }}
         {{- $_ := set $context "genericAgents" (join "," .) }}
         {{- end }}
+        {{- $strain := $cost.strain }}
+        {{- if or $strain.enabled $cost.heavyCalls.enabled }}
+        {{- with $cost.heavyCalls.operations }}
+        {{- $_ := set $context "heavyOperations" (join "," .) }}
+        {{- end }}
+        {{- end }}
+        {{- if $strain.enabled }}
+        {{- with $strain.cheapOperations }}
+        {{- $_ := set $context "cheapOperations" (join "," .) }}
+        {{- end }}
+        {{- $_ := set $context "strainCluster" (printf "%s-strain-prometheus" .Release.Name) }}
+        {{- $_ := set $context "strainQuery" (include "ontoserver.strainQuery" . | urlquery) }}
+        {{- $_ := set $context "strainRefreshMs" (int64 $strain.refreshMs) }}
+        {{- $_ := set $context "strainMaxAgeMs" (int64 $strain.maxAgeMs) }}
+        {{- $_ := set $context "strainTimeoutMs" (int64 $strain.timeoutMs) }}
+        {{- end }}
         {{- toYaml $context | nindent 8 }}
+{{- if $cost.strain.enabled }}
+{{- $cluster := printf "%s-strain-prometheus" .Release.Name }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: {{ $cluster }}
+  labels:
+    {{- include "ontoserver.labels" . | nindent 4 }}
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ .Release.Name }}-gw
+  type: JSONPatch
+  jsonPatches:
+    - type: type.googleapis.com/envoy.config.cluster.v3.Cluster
+      name: {{ $cluster }}
+      operation:
+        op: add
+        path: ""
+        value:
+          name: {{ $cluster }}
+          type: STRICT_DNS
+          connect_timeout: 0.25s
+          load_assignment:
+            cluster_name: {{ $cluster }}
+            endpoints:
+              - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address:
+                          address: {{ $cost.strain.prometheus.host | quote }}
+                          port_value: {{ $cost.strain.prometheus.port }}
+{{- end }}
 {{- end }}

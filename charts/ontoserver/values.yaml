@@ -477,7 +477,7 @@ envoygateway:
   costRateLimit:
     ## @param envoygateway.costRateLimit.enabled  Enable the cost-based rate limit (requires envoygateway.backendTrafficPolicy.enabled)
     enabled: false
-    ## @param envoygateway.costRateLimit.shadowMode  Count and report, but never refuse: the access log shows which requests would have been refused. Set false to enforce (429 over budget, 413 for a too-costly batch Bundle).
+    ## @param envoygateway.costRateLimit.shadowMode  Count the budgets below and report, but never refuse: the access log shows which requests would have been refused. Set false to enforce (429 over budget, 413 for a too-costly batch Bundle). heavyCalls and strain each have their own shadowMode.
     shadowMode: true
     budgetsMs:
       ## @param envoygateway.costRateLimit.budgetsMs.perIpMinute  Server time each client IP may use per minute (0 leaves the rule out)
@@ -509,6 +509,61 @@ envoygateway:
       translate: 7000
       ## @param envoygateway.costRateLimit.capMs.translate-unscoped  Cap for $translate without a ConceptMap id or url parameter
       translate-unscoped: 10000
+    # heavyCalls is a separate per-IP budget, counted at all times, for the operations it lists.
+    heavyCalls:
+      ## @param envoygateway.costRateLimit.heavyCalls.enabled  Limit the operations in heavyCalls.operations at all times (requires envoygateway.costRateLimit.enabled)
+      enabled: false
+      ## @param envoygateway.costRateLimit.heavyCalls.shadowMode  Count and report this limit, but never refuse. Independent of costRateLimit.shadowMode.
+      shadowMode: true
+      ## @param envoygateway.costRateLimit.heavyCalls.perIpMinute  Server time each client IP may use per minute on these operations together. The default allows six unscoped $translate calls, each charged estimateMs on arrival (0 leaves the rule out).
+      perIpMinute: 60000
+      ## @param envoygateway.costRateLimit.heavyCalls.operations  FHIR operation names without the $. translate-unscoped is a $translate that names no ConceptMap. Any other operation you add also needs an entry in estimateMs.
+      operations:
+        - translate-unscoped
+    # strain adds budgets that count only while Ontoserver is short of CPU or database
+    # connections, so heavy use of an idle server is not refused. Needs Prometheus, and
+    # EnvoyPatchPolicy enabled in Envoy Gateway (extensionApis.enableEnvoyPatchPolicy).
+    strain:
+      ## @param envoygateway.costRateLimit.strain.enabled  Add budgets that count only while the server is strained (requires envoygateway.costRateLimit.enabled and strain.prometheus.host)
+      enabled: false
+      ## @param envoygateway.costRateLimit.strain.shadowMode  Count and report these budgets, but never refuse. Independent of costRateLimit.shadowMode.
+      shadowMode: true
+      prometheus:
+        ## @param envoygateway.costRateLimit.strain.prometheus.host  Host name of a Prometheus server that Envoy can reach over plain HTTP without a login, such as prometheus.monitoring.svc.cluster.local
+        host: ""
+        ## @param envoygateway.costRateLimit.strain.prometheus.port  Port of the Prometheus server
+        port: 9090
+      ## @param envoygateway.costRateLimit.strain.cpuThreshold  Strained when an Ontoserver pod uses more than this share of its CPU limit, averaged over a minute (0 to 1)
+      cpuThreshold: 0.8
+      ## @param envoygateway.costRateLimit.strain.pendingConnections  Strained when at least this many requests wait for a database connection
+      pendingConnections: 1
+      ## @param envoygateway.costRateLimit.strain.holdSeconds  Stay strained this long after the last sign of strain
+      holdSeconds: 60
+      ## @param envoygateway.costRateLimit.strain.query  Prometheus query that replaces the built-in one; a result above 0 means strained. cpuThreshold, pendingConnections and holdSeconds are then ignored.
+      query: ""
+      ## @param envoygateway.costRateLimit.strain.refreshMs  How often each Envoy worker thread asks Prometheus
+      refreshMs: 5000
+      ## @param envoygateway.costRateLimit.strain.maxAgeMs  How long an answer counts. After that without a new one, the server is treated as not strained.
+      maxAgeMs: 30000
+      ## @param envoygateway.costRateLimit.strain.timeoutMs  Longest a request waits for the answer; only the request that asks waits
+      timeoutMs: 250
+      ## @param envoygateway.costRateLimit.strain.cheapOperations  Operations the strain budgets never count or refuse: FHIR operation names without the $, and metadata for the CapabilityStatement. translate is a $translate that names its ConceptMap.
+      cheapOperations:
+        - lookup
+        - validate-code
+        - subsumes
+        - translate
+        - closure
+        - metadata
+      budgetsMs:
+        ## @param envoygateway.costRateLimit.strain.budgetsMs.perIpMinute  Server time each client IP may use per minute during strain (0 leaves the rule out)
+        perIpMinute: 180000
+        ## @param envoygateway.costRateLimit.strain.budgetsMs.perIpHour  Server time each client IP may use per hour during strain (0 leaves the rule out)
+        perIpHour: 1200000
+        ## @param envoygateway.costRateLimit.strain.budgetsMs.perToolHour  Server time each User-Agent product may use per hour during strain (0 leaves the rule out)
+        perToolHour: 3600000
+        ## @param envoygateway.costRateLimit.strain.budgetsMs.heavyPerIpMinute  Server time each client IP may use per minute during strain on heavyCalls.operations (0 leaves the rule out)
+        heavyPerIpMinute: 20000
     ## @param envoygateway.costRateLimit.maxRequestMs  Most any one request, a batch Bundle included, can cost. A batch Bundle whose entries' estimates add up to more is refused with 413.
     maxRequestMs: 120000
     ## @param envoygateway.costRateLimit.maxBundleScanBytes  Bundles bigger than this are treated as uploads: not scanned for costly entries, charged their served time

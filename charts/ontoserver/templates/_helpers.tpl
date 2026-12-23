@@ -205,6 +205,12 @@ clients have used up the per-tool or whole-server budgets.
 
 The per-IP hour rule is split over two CIDR halves because Envoy Gateway gives two rules with the
 same client selectors one counter, which would merge the minute and hour budgets.
+
+Two optional sets of rules follow, each with its own shadowMode. They match the x-ontoserver-strain
+header, "<state>-<group>", which also keeps their counters apart from the rules above:
+- heavyCalls: a per-IP minute budget for the operations it lists, counted at all times.
+- strain: per-IP and per-tool budgets that count only while the server is strained, and never
+  count the cheap group. There are no whole-server ones: they would refuse light users too.
 */}}
 {{- define "ontoserver.costRateLimitRules" -}}
 {{- $cost := .Values.envoygateway.costRateLimit -}}
@@ -218,19 +224,40 @@ same client selectors one counter, which would merge the minute and hour budgets
 {{- $ipLow := dict "sourceCIDR" (dict "type" "Distinct" "value" "0.0.0.0/1") -}}
 {{- $ipHigh := dict "sourceCIDR" (dict "type" "Distinct" "value" "128.0.0.0/1") -}}
 {{- $tool := dict "headers" (list (dict "name" "x-ontoserver-tool" "type" "Distinct")) -}}
+{{- $shadow := $cost.shadowMode -}}
 {{- $specs := list
-  (list $b.perIpMinute "Minute" (list $client $ip) $clientCost)
-  (list $b.perIpHour "Hour" (list $client $ipLow) $servedCost)
-  (list $b.perIpHour "Hour" (list $client $ipHigh) $servedCost)
-  (list $b.perToolHour "Hour" (list $limited $tool) $servedCost)
-  (list $b.serverMinute "Minute" (list $limited) $servedCost)
-  (list $b.serverHour "Hour" (list $limited) $servedCost) -}}
+  (list $b.perIpMinute "Minute" (list $client $ip) $clientCost $shadow)
+  (list $b.perIpHour "Hour" (list $client $ipLow) $servedCost $shadow)
+  (list $b.perIpHour "Hour" (list $client $ipHigh) $servedCost $shadow)
+  (list $b.perToolHour "Hour" (list $limited $tool) $servedCost $shadow)
+  (list $b.serverMinute "Minute" (list $limited) $servedCost $shadow)
+  (list $b.serverHour "Hour" (list $limited) $servedCost $shadow) -}}
+{{- $heavy := $cost.heavyCalls -}}
+{{- if $heavy.enabled -}}
+{{- $header := dict "name" "x-ontoserver-strain" "type" "RegularExpression" "value" "^(normal|strained)-heavy$" -}}
+{{- $specs = append $specs (list $heavy.perIpMinute "Minute" (list (dict "headers" (append $client.headers $header)) $ip) $clientCost $heavy.shadowMode) -}}
+{{- end -}}
+{{- $strain := $cost.strain -}}
+{{- if $strain.enabled -}}
+{{- $sb := $strain.budgetsMs -}}
+{{- $header := dict "name" "x-ontoserver-strain" "type" "RegularExpression" "value" "^strained-(budget|heavy)$" -}}
+{{- $heavyHeader := dict "name" "x-ontoserver-strain" "type" "Exact" "value" "strained-heavy" -}}
+{{- $sClient := dict "headers" (append $client.headers $header) -}}
+{{- $sLimited := dict "headers" (append $limited.headers $header) -}}
+{{- $sHeavy := dict "headers" (append $client.headers $heavyHeader) -}}
+{{- $specs = concat $specs (list
+  (list $sb.perIpMinute "Minute" (list $sClient $ip) $clientCost $strain.shadowMode)
+  (list $sb.perIpHour "Hour" (list $sClient $ipLow) $servedCost $strain.shadowMode)
+  (list $sb.perIpHour "Hour" (list $sClient $ipHigh) $servedCost $strain.shadowMode)
+  (list $sb.perToolHour "Hour" (list $sLimited $tool) $servedCost $strain.shadowMode)
+  (list $sb.heavyPerIpMinute "Minute" (list $sHeavy $ip) $clientCost $strain.shadowMode)) -}}
+{{- end -}}
 {{- $rules := list -}}
 {{- range $specs -}}
 {{- $requests := int64 (index . 0) -}}
 {{- if gt $requests 0 -}}
 {{- $rule := dict "clientSelectors" (index . 2) "limit" (dict "requests" $requests "unit" (index . 1)) "cost" (index . 3) -}}
-{{- if $cost.shadowMode -}}
+{{- if index . 4 -}}
 {{- $_ := set $rule "shadowMode" true -}}
 {{- end -}}
 {{- $rules = append $rules $rule -}}
@@ -242,11 +269,41 @@ same client selectors one counter, which would merge the minute and hour budgets
 {{- end -}}
 
 {{/*
+A Kubernetes CPU quantity ("1500m", "6", 0.5) in cores.
+*/}}
+{{- define "ontoserver.cpuCores" -}}
+{{- $cpu := toString . -}}
+{{- if hasSuffix "m" $cpu -}}
+{{- divf (trimSuffix "m" $cpu | float64) 1000.0 -}}
+{{- else -}}
+{{- $cpu -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The Prometheus query of the strain switch: above 0 means strained. Unless strain.query replaces
+it, that is any Ontoserver pod over cpuThreshold of its CPU limit, or with pendingConnections
+requests waiting for a database connection, at any moment in the last holdSeconds. "or" with a
+label keeps the switch working when one of the two metrics is missing.
+*/}}
+{{- define "ontoserver.strainQuery" -}}
+{{- $strain := .Values.envoygateway.costRateLimit.strain -}}
+{{- if $strain.query -}}
+{{- $strain.query -}}
+{{- else -}}
+{{- $cores := include "ontoserver.cpuCores" .Values.ontoserver.resources.ontoserver.limits.cpu -}}
+{{- $cpu := printf `max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="%s",container="%s-ontoserver"}[1m]))) / %s > bool %v` .Release.Namespace .Release.Name $cores $strain.cpuThreshold -}}
+{{- $db := printf `max(hikaricp_connections_pending{namespace="%s",pod=~"%s-(ontoserver-deployment|statefulset)-.*"}) >= bool %v` .Release.Namespace .Release.Name $strain.pendingConnections -}}
+{{- printf `max_over_time(max((%s) or label_replace(%s,"signal","db","",""))[%ds:10s])` $cpu $db (int64 $strain.holdSeconds) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Access log fields for the cost-based rate limit, without braces. ratelimit_limit and
 ratelimit_remaining are the first x-ratelimit-* response headers, which the global rules set:
 remaining "0" with a windowed limit ("...;w=60") marks a request the rules refused, or in shadow
 mode would have refused.
 */}}
 {{- define "ontoserver.costRateLimitLogFields" -}}
-"client_ip":"%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%","ratelimit_class":"%REQ(X-ONTOSERVER-RATELIMIT)%","ratelimit_tool":"%REQ(X-ONTOSERVER-TOOL)%","ratelimit_limit":"%RESP(X-RATELIMIT-LIMIT)%","ratelimit_remaining":"%RESP(X-RATELIMIT-REMAINING)%","cost_estimate_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:estimate)%","cost_served_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:served)%","ratelimit_would_refuse":"%DYNAMIC_METADATA(ontoserver.ratelimit:would_refuse)%"
+"client_ip":"%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%","ratelimit_class":"%REQ(X-ONTOSERVER-RATELIMIT)%","ratelimit_tool":"%REQ(X-ONTOSERVER-TOOL)%","ratelimit_strain":"%REQ(X-ONTOSERVER-STRAIN)%","ratelimit_limit":"%RESP(X-RATELIMIT-LIMIT)%","ratelimit_remaining":"%RESP(X-RATELIMIT-REMAINING)%","cost_estimate_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:estimate)%","cost_served_ms":"%DYNAMIC_METADATA(ontoserver.ratelimit:served)%","ratelimit_would_refuse":"%DYNAMIC_METADATA(ontoserver.ratelimit:would_refuse)%"
 {{- end -}}
