@@ -14,6 +14,14 @@
   {{- fail "envoygateway.costRateLimit.enabled requires ontoserver.gateway.enabled and envoygateway.backendTrafficPolicy.enabled: its rules are part of the BackendTrafficPolicy." }}
 {{- end }}
 
+{{- $cost := .Values.envoygateway.costRateLimit }}
+{{- if and (or $cost.strain.enabled $cost.heavyCalls.enabled) (not $cost.enabled) }}
+  {{- fail "envoygateway.costRateLimit.strain.enabled and heavyCalls.enabled require envoygateway.costRateLimit.enabled: they add to its rules." }}
+{{- end }}
+{{- if and $cost.strain.enabled (empty $cost.strain.prometheus.host) }}
+  {{- fail "envoygateway.costRateLimit.strain.enabled requires envoygateway.costRateLimit.strain.prometheus.host: without Prometheus the strain switch never turns on." }}
+{{- end }}
+
 {{- if and .Values.ontoserver.ingress.enabled .Values.ontoserver.gateway.enabled }}
   {{- fail "You must choose between Ingress, Gateway API, or IngressRoute!" }}
 {{- end }}

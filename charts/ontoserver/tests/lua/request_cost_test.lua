@@ -24,7 +24,8 @@ local DEFAULTS = {
 }
 
 -- One request through the script. opts: method, path, body, ip, agent, context (overrides),
--- elapsed (ms from request to response), headers (extra request headers).
+-- elapsed (ms from request to response), headers (extra request headers), now (the clock),
+-- prometheus (function that answers the strain query: returns headers, body; may raise an error).
 local function request(opts)
   local context = {}
   for k, v in pairs(DEFAULTS) do context[k] = v end
@@ -32,7 +33,7 @@ local function request(opts)
   local headers = { [":method"] = opts.method or "GET", [":path"] = opts.path,
                     ["user-agent"] = opts.agent or "test-tool/1.0" }
   for k, v in pairs(opts.headers or {}) do headers[k] = v end
-  local metadata, result, now = {}, {}, 1000
+  local metadata, result, now = {}, { asked = 0 }, opts.now or 1000
 
   local handle = {}
   function handle:filterContext() return { get = function(_, k) return context[k] end } end
@@ -56,6 +57,10 @@ local function request(opts)
              getBytes = function(_, from, length) return opts.body:sub(from + 1, from + length) end }
   end
   function handle:timestamp() return now end
+  function handle:httpCall(cluster, h)
+    result.asked, result.cluster, result.query = result.asked + 1, cluster, h[":path"]
+    return opts.prometheus()
+  end
   function handle:respond(h, body) result.status, result.body = h[":status"], body end
 
   envoy_on_request(handle)
@@ -63,6 +68,7 @@ local function request(opts)
   result.estimate, result.cap = md.estimate, md.cap
   result.would_refuse = md.would_refuse
   result.class, result.tool = headers["x-ontoserver-ratelimit"], headers["x-ontoserver-tool"]
+  result.strain = headers["x-ontoserver-strain"]
   if result.status == nil and opts.elapsed then
     now = now + opts.elapsed
     envoy_on_response(handle)
@@ -177,6 +183,79 @@ check("Bundle over maxBundleScanBytes is charged nothing on arrival", r.estimate
 check("Bundle over maxBundleScanBytes is capped at the ceiling", r.cap, 120000)
 r = request { method = "POST", path = "/fhir/ConceptMap/$translate", body = bundle(thirteen) }
 check("a POST to an operation is not a Bundle", r.estimate, 10000)
+
+
+-- A POST $translate can name its ConceptMap in the body; then it is not the costly kind.
+local function translate(body, content_type)
+  return request { method = "POST", path = "/fhir/ConceptMap/$translate", body = body,
+                   headers = { ["content-type"] = content_type } }.estimate
+end
+local JSON, XML, FORM = "application/fhir+json", "application/fhir+xml", "application/x-www-form-urlencoded"
+check("JSON body with a url parameter is scoped",
+  translate('{"resourceType":"Parameters","parameter":[{"name": "url","valueUri":"http://example.org/cm"}]}', JSON), 0)
+check("JSON body with an inline ConceptMap is scoped",
+  translate('{"resourceType":"Parameters","parameter":[{"name":"conceptMap","resource":{}}]}', JSON), 0)
+check("XML body with a url parameter is scoped",
+  translate('<Parameters><parameter><name value="url"/><valueUri value="http://example.org/cm"/></parameter></Parameters>', XML), 0)
+check("form body with a url field is scoped", translate("code=1&url=http://example.org/cm", FORM), 0)
+check("body that names no map is unscoped",
+  translate('{"resourceType":"Parameters","parameter":[{"name":"code","valueCode":"1"},{"name":"system","valueUri":"http://snomed.info/sct"}]}', JSON), 10000)
+check("form body that names no map is unscoped", translate("code=1&system=http://snomed.info/sct", FORM), 10000)
+
+-- Strain switch and call groups. The script keeps the last answer between requests, as an
+-- Envoy worker does, so each step sets the clock.
+local function answer(value)
+  return function() return { [":status"] = "200" }, '{"data":{"result":[{"metric":{},"value":[1.5,"' .. value .. '"]}]}}' end
+end
+local STRAIN = { strainCluster = "prom", strainQuery = "up", heavyOperations = "translate-unscoped",
+                 cheapOperations = "lookup,translate,metadata" }
+local function strained(now, prometheus, path, extra)
+  local opts = { now = now, prometheus = prometheus, path = path or "/fhir/ValueSet/$expand?url=x", context = STRAIN }
+  for k, v in pairs(extra or {}) do opts[k] = v end
+  return request(opts)
+end
+
+r = request { path = "/fhir/CodeSystem/$lookup", headers = { ["x-ontoserver-strain"] = "strained-cheap" } }
+check("neither feature on: a sent strain header is removed", r.strain, nil)
+r = request { path = "/fhir/ConceptMap/$translate?code=1", context = { heavyOperations = "translate-unscoped" } }
+check("heavy-call limit alone tags heavy calls", r.strain, "normal-heavy")
+check("heavy-call limit alone never asks Prometheus", r.asked, 0)
+
+r = strained(100000, answer("0"))
+check("not strained", r.strain, "normal-budget")
+check("asks the configured cluster", r.cluster, "prom")
+check("asks the configured query", r.query, "/api/v1/query?query=up")
+r = strained(104999, answer("1"))
+check("does not ask again within strainRefreshMs", r.asked, 0)
+r = strained(105000, answer("1"))
+check("strained", r.strain, "strained-budget")
+
+for _, case in ipairs({
+  { "/fhir/CodeSystem/$lookup?code=1", "strained-cheap" },
+  { "/fhir/CodeSystem/%24lookup?code=1", "strained-cheap" },
+  { "/fhir/metadata?_format=json", "strained-cheap" },
+  { "/fhir/ConceptMap/$translate?code=1&url=http://example.org/cm", "strained-cheap" },
+  { "/fhir/ConceptMap/$translate?code=1", "strained-heavy" },
+  { "/fhir/CodeSystem/x/_history", "strained-budget" },
+}) do
+  check("group of " .. case[1], strained(106000, nil, case[1]).strain, case[2])
+end
+r = strained(106000, nil, "/fhir", { method = "POST", body = bundle({ "CodeSystem/$lookup?code=1" }) })
+check("a batch is never cheap", r.strain, "strained-budget")
+r = strained(106000, nil, nil, { headers = { ["x-ontoserver-strain"] = "normal-cheap" } })
+check("a client cannot set its own strain header", r.strain, "strained-budget")
+
+-- When Prometheus stops answering, the last answer counts for strainMaxAgeMs, then the
+-- switch goes off.
+local function failing() return { [":status"] = "503" }, "" end
+r = strained(130000, failing)
+check("Prometheus failing: the last answer still counts", r.strain, "strained-budget")
+r = strained(135001, function() error("timed out") end)
+check("Prometheus failing for longer: not strained", r.strain, "normal-budget")
+r = strained(141000, function() return { [":status"] = "200" }, '{"data":{"result":[]}}' end)
+check("an empty result: not strained", r.strain, "normal-budget")
+r = strained(147000, answer("1"))
+check("Prometheus answers again: strained", r.strain, "strained-budget")
 
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

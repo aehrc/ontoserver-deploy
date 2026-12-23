@@ -38,7 +38,8 @@
 --                           "would_refuse" is set to "bundle-ceiling".
 --   maxBundleScanBytes      Bundles bigger than this (10485760 if unset) are
 --                           uploads: not scanned, charged their served time.
--- An unscoped ConceptMap/$translate is the operation "translate-unscoped".
+-- A ConceptMap/$translate that names no map, in the path, the query or a POST
+-- body, is the operation "translate-unscoped".
 -- A batch or transaction Bundle (POST to the FHIR base) costs nothing on
 -- arrival and pays its served time, capped at the sum of its entries' caps,
 -- because Ontoserver already limits batch work with a small thread pool that
@@ -60,6 +61,19 @@
 --                           set for products in genericAgents (comma-separated:
 --                           browsers, curl, HTTP libraries), which many
 --                           unrelated clients share.
+--   x-ontoserver-strain     "<state>-<group>", such as "strained-cheap", for the
+--                           strain switch and the heavy-call limit. The state
+--                           is "strained" or "normal". The group is "heavy" for
+--                           an operation in heavyOperations, "cheap" for one in
+--                           cheapOperations (both comma-separated), otherwise
+--                           "budget". Removed if neither feature is configured.
+--
+-- The strain switch asks Prometheus whether the server is short of capacity:
+--   strainCluster           the Envoy cluster that reaches Prometheus
+--   strainQuery             the URL-encoded query; above 0 means strained
+--   strainRefreshMs         how often each Envoy worker asks (5000 if unset)
+--   strainMaxAgeMs          how long an answer counts (30000 if unset)
+--   strainTimeoutMs         longest wait for an answer (250 if unset)
 local NS = "ontoserver.ratelimit"
 local CLASS_HEADER = "x-ontoserver-ratelimit"
 local TOOL_HEADER = "x-ontoserver-tool"
@@ -128,7 +142,7 @@ local function classify(handle)
   end
 end
 
--- The FHIR operation in the path ($expand or %24expand), or nil.
+-- The FHIR operation in a path ($expand or %24expand), or nil.
 local function operation(path)
   local op = path:match("/%$([%w%-]+)") or path:match("/%%24([%w%-]+)")
   if op ~= "translate" then
@@ -143,10 +157,37 @@ local function operation(path)
   return "translate-unscoped"
 end
 
--- Estimate and cap for one request path.
-local function limits_for(handle, path)
-  local default_cap = context_number(handle, "capMs.default") or FALLBACK_CAP_MS
+-- True if a POST $translate names its ConceptMap in the body: a url or conceptMap
+-- parameter in a Parameters resource (JSON or XML), or url in a form.
+local function body_names_map(handle)
+  local body = handle:body()
+  local max_scan = context_number(handle, "maxBundleScanBytes") or FALLBACK_MAX_BUNDLE_SCAN_BYTES
+  if body == nil or body:length() > max_scan then
+    return false
+  end
+  local text = body:getBytes(0, body:length())
+  for _, name in ipairs({ "url", "conceptMap" }) do
+    if text:find('"name"%s*:%s*"' .. name .. '"') or text:find("<name%s+value=[\"']" .. name .. "[\"']") then
+      return true
+    end
+  end
+  local content_type = (handle:headers():get("content-type") or ""):lower()
+  return content_type:find("x-www-form-urlencoded", 1, true) ~= nil
+    and ("&" .. text):find("&url=", 1, true) ~= nil
+end
+
+-- The operation of the request itself, which for a POST can depend on its body.
+local function request_operation(handle, path)
   local op = operation(path)
+  if op == "translate-unscoped" and handle:headers():get(":method") == "POST" and body_names_map(handle) then
+    return "translate"
+  end
+  return op
+end
+
+-- Estimate and cap for one operation (nil for a read or search).
+local function limits_for(handle, op)
+  local default_cap = context_number(handle, "capMs.default") or FALLBACK_CAP_MS
   if op == nil then
     return 0, context_number(handle, "capMs.none") or default_cap
   end
@@ -182,7 +223,7 @@ local function bundle_limits(handle)
   local text = body and body:getBytes(0, body:length()) or ""
   local cap, total, entries = 0, 0, 0
   local function add(url)
-    local e, c = limits_for(handle, "/" .. url)
+    local e, c = limits_for(handle, operation("/" .. url))
     cap, total, entries = cap + c, total + e, entries + 1
   end
   for url in text:gmatch('"url"%s*:%s*"([^"]*)"') do
@@ -193,15 +234,79 @@ local function bundle_limits(handle)
   end
   if entries == 0 then
     local estimate
-    estimate, cap = limits_for(handle, "/fhir")
+    estimate, cap = limits_for(handle, nil)
     return cap, estimate
   end
   return cap, total
 end
 
+-- Strain switch. Each Envoy worker asks Prometheus at most once every
+-- strainRefreshMs whether the server is strained, and keeps the answer. Only the
+-- request that asks waits for it. No answer for strainMaxAgeMs means "not
+-- strained": the switch fails open.
+local STRAIN_HEADER = "x-ontoserver-strain"
+local strain = { on = false, asked = 0, answered = 0 }
+
+local function refresh_strain(handle, now)
+  local cluster = context_text(handle, "strainCluster")
+  local query = context_text(handle, "strainQuery")
+  if not cluster or not query then
+    return
+  end
+  if now - strain.asked < (context_number(handle, "strainRefreshMs") or 5000) then
+    return
+  end
+  strain.asked = now -- before the call, so requests arriving meanwhile do not ask too
+  local ok, headers, body = pcall(function()
+    return handle:httpCall(cluster, {
+      [":method"] = "GET",
+      [":path"] = "/api/v1/query?query=" .. query,
+      [":authority"] = "prometheus",
+    }, nil, context_number(handle, "strainTimeoutMs") or 250)
+  end)
+  if not ok or not headers or headers[":status"] ~= "200" then
+    return
+  end
+  -- {"data":{"result":[{"metric":{},"value":[<time>,"1"]}]}}
+  local value = tonumber(tostring(body or ""):match('"value":%s*%[[^,]+,%s*"([^"]+)"%]'))
+  if value ~= nil then
+    strain.on, strain.answered = value > 0, now
+  end
+end
+
+-- The group of call, for the strain switch and the heavy-call limit. A read of
+-- /metadata is the operation "metadata"; a batch is always "budget", because
+-- Ontoserver's shared batch pool already limits it.
+local function call_group(handle, path, op)
+  if op == nil and path:match("^[^?]*"):match("/metadata/?$") then
+    op = "metadata"
+  end
+  if op == nil then
+    return "budget"
+  end
+  if listed(handle, "heavyOperations", op) then
+    return "heavy"
+  end
+  return listed(handle, "cheapOperations", op) and "cheap" or "budget"
+end
+
+local function tag_strain(handle, path, op)
+  if not context_text(handle, "strainCluster") and not context_text(handle, "heavyOperations") then
+    handle:headers():remove(STRAIN_HEADER)
+    return
+  end
+  local now = tonumber(tostring(handle:timestamp())) or 0
+  refresh_strain(handle, now)
+  local fresh = now - strain.answered <= (context_number(handle, "strainMaxAgeMs") or 30000)
+  local state = strain.on and fresh and "strained-" or "normal-"
+  handle:headers():replace(STRAIN_HEADER, state .. call_group(handle, path, op))
+end
+
 function envoy_on_request(handle)
   classify(handle)
   local path = handle:headers():get(":path") or ""
+  local op = request_operation(handle, path)
+  tag_strain(handle, path, op)
   local estimate, cap
   local max_ms = context_number(handle, "maxRequestMs") or FALLBACK_MAX_REQUEST_MS
   if is_bundle_post(handle, path) then
@@ -220,7 +325,7 @@ function envoy_on_request(handle)
       end
     end
   else
-    estimate, cap = limits_for(handle, path)
+    estimate, cap = limits_for(handle, op)
   end
   estimate, cap = math.min(estimate, max_ms), math.min(cap, max_ms)
   local metadata = handle:streamInfo():dynamicMetadata()

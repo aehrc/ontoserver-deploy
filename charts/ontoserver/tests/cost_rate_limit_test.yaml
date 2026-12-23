@@ -386,3 +386,179 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "priorityOrigins.0: Does not match pattern"
+
+  # The limit on the costliest calls works at all times, and refuses while the ordinary
+  # budgets are still in shadow mode.
+  - it: adds an always-on per-IP limit for heavy calls with its own shadow mode
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.heavyCalls.enabled: true
+      envoygateway.costRateLimit.heavyCalls.shadowMode: false
+    asserts:
+      - equal:
+          path: spec.rateLimit.global.rules[0].shadowMode
+          value: true
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector: {path: kind, value: BackendTrafficPolicy}
+      - equal:
+          path: spec.rateLimit.global.rules[6]
+          value:
+            clientSelectors:
+              - headers:
+                  - {name: x-ontoserver-ratelimit, type: RegularExpression, value: ^(limited|priority)$}
+                  - {name: x-ontoserver-strain, type: RegularExpression, value: ^(normal|strained)-heavy$}
+              - sourceCIDR: {type: Distinct, value: 0.0.0.0/0}
+            limit: {requests: 60000, unit: Minute}
+            cost:
+              request: {from: Metadata, metadata: {namespace: ontoserver.ratelimit, key: estimate}}
+              response: {from: Metadata, metadata: {namespace: ontoserver.ratelimit, key: topup}}
+        template: templates/envoy-gateway-policies.yaml
+        documentSelector: {path: kind, value: BackendTrafficPolicy}
+      - equal:
+          path: spec.lua[0].filterContext.heavyOperations
+          value: translate-unscoped
+        template: templates/envoy-gateway-cost-rate-limit.yaml
+        documentSelector: {path: kind, value: EnvoyExtensionPolicy}
+      # Without the strain switch nothing asks Prometheus.
+      - notExists:
+          path: spec.lua[0].filterContext.strainCluster
+        template: templates/envoy-gateway-cost-rate-limit.yaml
+        documentSelector: {path: kind, value: EnvoyExtensionPolicy}
+      - hasDocuments:
+          count: 2
+        template: templates/envoy-gateway-cost-rate-limit.yaml
+
+  - it: adds strain budgets that skip cheap calls, with their own shadow mode
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.strain.enabled: true
+      envoygateway.costRateLimit.strain.shadowMode: false
+      envoygateway.costRateLimit.strain.prometheus.host: prometheus.monitoring.svc
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.rateLimit.global.rules
+          count: 11
+      - equal:
+          path: spec.rateLimit.global.rules[5].shadowMode
+          value: true
+      - notExists:
+          path: spec.rateLimit.global.rules[6].shadowMode
+      - equal:
+          path: spec.rateLimit.global.rules[6].clientSelectors[0].headers
+          value:
+            - {name: x-ontoserver-ratelimit, type: RegularExpression, value: ^(limited|priority)$}
+            - {name: x-ontoserver-strain, type: RegularExpression, value: ^strained-(budget|heavy)$}
+      # Priority browser apps never count against the shared per-tool budget.
+      - equal:
+          path: spec.rateLimit.global.rules[9].clientSelectors
+          value:
+            - headers:
+                - {name: x-ontoserver-ratelimit, type: Exact, value: limited}
+                - {name: x-ontoserver-strain, type: RegularExpression, value: ^strained-(budget|heavy)$}
+            - headers:
+                - {name: x-ontoserver-tool, type: Distinct}
+      - equal:
+          path: spec.rateLimit.global.rules[10].clientSelectors[0].headers[1]
+          value: {name: x-ontoserver-strain, type: Exact, value: strained-heavy}
+      - equal:
+          path: spec.rateLimit.global.rules[10].limit
+          value: {requests: 20000, unit: Minute}
+
+  - it: leaves out strain rules whose budget is 0
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.strain.enabled: true
+      envoygateway.costRateLimit.strain.prometheus.host: prometheus.monitoring.svc
+      envoygateway.costRateLimit.strain.budgetsMs.perIpHour: 0
+      envoygateway.costRateLimit.strain.budgetsMs.perToolHour: 0
+      envoygateway.costRateLimit.strain.budgetsMs.heavyPerIpMinute: 0
+    template: templates/envoy-gateway-policies.yaml
+    documentSelector:
+      path: kind
+      value: BackendTrafficPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.rateLimit.global.rules
+          count: 7
+
+  - it: gives Envoy a cluster for Prometheus and tells the script to use it
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.strain.enabled: true
+      envoygateway.costRateLimit.strain.prometheus.host: prometheus.monitoring.svc
+      envoygateway.costRateLimit.strain.prometheus.port: 9099
+      envoygateway.costRateLimit.strain.cheapOperations: [lookup, metadata]
+      envoygateway.costRateLimit.strain.query: up > 1
+    template: templates/envoy-gateway-cost-rate-limit.yaml
+    asserts:
+      - equal:
+          path: spec.targetRef
+          value: {group: gateway.networking.k8s.io, kind: Gateway, name: RELEASE-NAME-gw}
+        documentSelector: {path: kind, value: EnvoyPatchPolicy}
+      - equal:
+          path: spec.jsonPatches[0].operation.value.load_assignment.endpoints[0].lb_endpoints[0].endpoint.address.socket_address
+          value: {address: prometheus.monitoring.svc, port_value: 9099}
+        documentSelector: {path: kind, value: EnvoyPatchPolicy}
+      - equal:
+          path: spec.jsonPatches[0].operation.value.name
+          value: RELEASE-NAME-strain-prometheus
+        documentSelector: {path: kind, value: EnvoyPatchPolicy}
+      - equal:
+          path: spec.lua[0].filterContext.strainCluster
+          value: RELEASE-NAME-strain-prometheus
+        documentSelector: {path: kind, value: EnvoyExtensionPolicy}
+      - equal:
+          path: spec.lua[0].filterContext.cheapOperations
+          value: lookup,metadata
+        documentSelector: {path: kind, value: EnvoyExtensionPolicy}
+      - equal:
+          path: spec.lua[0].filterContext.strainQuery
+          value: up+%3E+1
+        documentSelector: {path: kind, value: EnvoyExtensionPolicy}
+
+  # The CPU share is of the container's limit, which Kubernetes also accepts in millicores.
+  - it: measures CPU strain against the CPU limit, given in cores or millicores
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.strain.enabled: true
+      envoygateway.costRateLimit.strain.prometheus.host: prometheus.monitoring.svc
+      envoygateway.costRateLimit.strain.cpuThreshold: 0.7
+      ontoserver.resources.ontoserver.limits.cpu: 1500m
+    template: templates/envoy-gateway-cost-rate-limit.yaml
+    documentSelector:
+      path: kind
+      value: EnvoyExtensionPolicy
+    asserts:
+      - matchRegex:
+          path: spec.lua[0].filterContext.strainQuery
+          pattern: container%3D%22RELEASE-NAME-ontoserver%22.*\+%2F\+1\.5\+%3E\+bool\+0\.7
+
+  - it: fails when the heavy-call limit is on without the cost limit
+    template: templates/validate-values.yaml
+    set:
+      envoygateway.costRateLimit.heavyCalls.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "strain.enabled and heavyCalls.enabled require envoygateway.costRateLimit.enabled"
+
+  - it: fails when the strain switch has no Prometheus to ask
+    template: templates/validate-values.yaml
+    set:
+      envoygateway.costRateLimit.enabled: true
+      envoygateway.costRateLimit.strain.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "strain.enabled requires envoygateway.costRateLimit.strain.prometheus.host"
+
+  # The script compares names without the $, so "$lookup" would never match.
+  - it: rejects a cheap operation written with its $
+    template: templates/validate-values.yaml
+    set:
+      envoygateway.costRateLimit.strain.cheapOperations: [$lookup]
+    asserts:
+      - failedTemplate:
+          errorPattern: "cheapOperations.0: Does not match pattern"

@@ -1067,6 +1067,138 @@
                 "minimum": 0
               }
             },
+            "heavyCalls": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Per-IP budget for the costliest operations, counted at all times",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Requires envoygateway.costRateLimit.enabled"
+                },
+                "shadowMode": {
+                  "type": "boolean",
+                  "description": "true: count and report, never refuse"
+                },
+                "perIpMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Per client IP, per minute; 0 leaves the rule out"
+                },
+                "operations": {
+                  "type": "array",
+                  "description": "FHIR operation names without the $",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]+$"
+                  },
+                  "minItems": 1
+                }
+              }
+            },
+            "strain": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Budgets that count only while the server is strained",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Requires envoygateway.costRateLimit.enabled and strain.prometheus.host"
+                },
+                "shadowMode": {
+                  "type": "boolean",
+                  "description": "true: count and report, never refuse"
+                },
+                "prometheus": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Prometheus server that Envoy asks",
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9.-]*$",
+                      "description": "Host name, without scheme or port"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535,
+                      "description": "Port"
+                    }
+                  }
+                },
+                "cpuThreshold": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Share of the CPU limit above which the server is strained"
+                },
+                "pendingConnections": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Requests waiting for a database connection that mean strain"
+                },
+                "holdSeconds": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "description": "Stay strained this long after the last sign of strain"
+                },
+                "query": {
+                  "type": "string",
+                  "description": "Prometheus query that replaces the built-in one"
+                },
+                "refreshMs": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "description": "How often each Envoy worker asks Prometheus"
+                },
+                "maxAgeMs": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "description": "How long an answer counts"
+                },
+                "timeoutMs": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Longest wait for an answer"
+                },
+                "cheapOperations": {
+                  "type": "array",
+                  "description": "Operations the strain budgets never count or refuse",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]+$"
+                  }
+                },
+                "budgetsMs": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Budgets during strain",
+                  "properties": {
+                    "perIpMinute": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Per client IP, per minute; 0 leaves the rule out"
+                    },
+                    "perIpHour": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Per client IP, per hour; 0 leaves the rule out"
+                    },
+                    "perToolHour": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Per User-Agent product, per hour; 0 leaves the rule out"
+                    },
+                    "heavyPerIpMinute": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Per client IP, per minute, on heavyCalls.operations; 0 leaves the rule out"
+                    }
+                  }
+                }
+              }
+            },
             "maxRequestMs": {
               "type": "integer",
               "minimum": 1,
